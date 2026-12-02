@@ -71,7 +71,7 @@ namespace CuStr
 #endif
     };
 
-    U8String::U8String(U8StringView str) : U8String(std::string(str.data(), str.length())) {}
+    inline U8String::U8String(U8StringView str) : U8String(std::string(str.data(), str.length())) {}
 
     template <typename T>
     struct IsChar : std::integral_constant<bool, std::is_same_v<T, std::string::value_type> || std::is_same_v<
