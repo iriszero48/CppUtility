@@ -67,6 +67,7 @@ namespace CuLog
 				if (fs)
 				{
 					fs.write((const char*)out.c_str(), out.length());
+					fs.write("\n", 1);
 					fs.flush();
 				}
 				fs.close();
