@@ -44,6 +44,13 @@ namespace CuStr
         }
 
         U8String(U8StringView);
+
+#ifndef __U8stringUseChar8
+        operator std::filesystem::path() const
+        {
+            return std::filesystem::u8path(std::string_view{data(), size()});
+        }
+#endif
     };
 
     class U8StringView : public std::basic_string_view<char>
@@ -55,6 +62,13 @@ namespace CuStr
         {
 
         }
+
+#ifndef __U8stringUseChar8
+        operator std::filesystem::path() const
+        {
+            return std::filesystem::u8path(std::string_view{data(), size()});
+        }
+#endif
     };
 
     U8String::U8String(U8StringView str) : U8String(std::string(str.data(), str.length())) {}
@@ -685,6 +699,19 @@ namespace CuStr
     {
         return {reinterpret_cast<const char *>(str.data()), str.length()};
     }
+
+#ifndef __U8stringUseChar8
+    // With -fno-char8_t, path::u8string() returns std::string.
+    [[nodiscard]] inline std::string ToDirtyUtf8String(const std::string &str)
+    {
+        return str;
+    }
+
+    [[nodiscard]] inline std::string ToDirtyUtf8String(const std::string_view &str)
+    {
+        return std::string{str};
+    }
+#endif
 
     [[nodiscard]] inline std::string_view ToDirtyUtf8StringView(const U8StringViewType &str)
     {

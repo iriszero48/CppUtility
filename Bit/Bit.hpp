@@ -4,6 +4,9 @@
 #include <type_traits>
 #include <climits>
 #include <utility>
+#if defined(__cpp_lib_endian)
+#include <bit>
+#endif
 
 #include "../Utility/Utility.hpp"
 

@@ -41,7 +41,7 @@ namespace CuThread
         void Write(T &&data)
         {
             std::unique_lock lock(mtx);
-            if constexpr (Limit)
+            if constexpr (Limit != 0)
                 writeCond.wait(lock, [&]()
                                {
                 if constexpr (Limit == Dynamics)
@@ -72,7 +72,7 @@ namespace CuThread
             auto item = std::move(buffer.front());
             buffer.pop_front();
             lock.unlock();
-            if constexpr (Limit)
+            if constexpr (Limit != 0)
                 writeCond.notify_all();
             return std::move(item);
         }
