@@ -1,13 +1,21 @@
 #pragma once
 
+/**
+ * @file Function.hpp
+ * @brief 函数式/容器算法封装（命名空间 @c CuFunc ）。
+ */
+
 #include <algorithm>
 #include <array>
 #include <functional>
 #include <iterator>
 #include <numeric>
+#include <optional>
 #include <string>
+#include <type_traits>
 #include <unordered_map>
 #include <unordered_set>
+#include <utility>
 #include <variant>
 #include <vector>
 #include <stdexcept>
@@ -49,16 +57,16 @@ namespace CuFunc
 		using Exception::Exception;
 	};
 
-#define __Func_Ex__(ex, ...)                                                                                           \
+#define CuFunc__Ex(ex, ...)                                                                                           \
 	ex(__Detail::Combine("[", __Detail::GetFilename(__FILE__), ":", std::to_string(__LINE__), "] ", "[", __FUNCTION__, \
 						 "] ", "[" #ex "] ", __VA_ARGS__))
 
-#define __Func_Empty_Seq_Exception__ __Func_Ex__(DataException, "data sequence has zero elements")
-#define __Func_One_Element_Exception__ __Func_Ex__(DataException, "data does not have precisely one element")
-#define __Func_Not_Found_Exception__ \
-	__Func_Ex__(DataException, "no element returns true when evaluated by the predicate")
-#define __Func_Out_Of_Range_Exception__ \
-	__Func_Ex__(DataException, "count exceeds the number of elements in the sequence")
+#define CuFunc__EmptySeqException CuFunc__Ex(DataException, "data sequence has zero elements")
+#define CuFunc__OneElementException CuFunc__Ex(DataException, "data does not have precisely one element")
+#define CuFunc__NotFoundException \
+	CuFunc__Ex(DataException, "no element returns true when evaluated by the predicate")
+#define CuFunc__OutOfRangeException \
+	CuFunc__Ex(DataException, "count exceeds the number of elements in the sequence")
 
 	template <typename Func>
 	decltype(auto) Combine(Func &&func)
@@ -73,7 +81,7 @@ namespace CuFunc
 		{ return tail(func(x...)); };
 	}
 
-#define Make2Operator(op, stdOp)                                       \
+#define CuFunc__Make2Operator(op, stdOp)                                       \
 	template <typename T>                                              \
 	struct op##L                                                       \
 	{                                                                  \
@@ -159,30 +167,30 @@ namespace CuFunc
 	};
 
 	using Plus = std::plus<>;
-	Make2Operator(Plus, std::plus<>());
+	CuFunc__Make2Operator(Plus, std::plus<>());
 
 	using Minus = std::minus<>;
-	Make2Operator(Minus, std::minus<>());
+	CuFunc__Make2Operator(Minus, std::minus<>());
 
 	using Multiplies = std::multiplies<>;
-	Make2Operator(Multiplies, std::multiplies<>());
+	CuFunc__Make2Operator(Multiplies, std::multiplies<>());
 
 	using Divides = std::divides<>;
-	Make2Operator(Divides, std::divides<>());
+	CuFunc__Make2Operator(Divides, std::divides<>());
 
 	using Modulus = std::modulus<>;
-	Make2Operator(Modulus, std::modulus<>());
+	CuFunc__Make2Operator(Modulus, std::modulus<>());
 
 	using BitNot = std::bit_not<>;
 
 	using BitAnd = std::bit_and<>;
-	Make2Operator(BitAnd, std::bit_and<>());
+	CuFunc__Make2Operator(BitAnd, std::bit_and<>());
 
 	using BitOr = std::bit_or<>;
-	Make2Operator(BitOr, std::bit_or<>());
+	CuFunc__Make2Operator(BitOr, std::bit_or<>());
 
 	using BitXor = std::bit_xor<>;
-	Make2Operator(BitXor, std::bit_xor<>());
+	CuFunc__Make2Operator(BitXor, std::bit_xor<>());
 
 	struct BitLeftShift
 	{
@@ -192,7 +200,7 @@ namespace CuFunc
 			return v1 << v2;
 		}
 	};
-	Make2Operator(BitLeftShift, BitLeftShift());
+	CuFunc__Make2Operator(BitLeftShift, BitLeftShift());
 
 	struct BitRightShift
 	{
@@ -202,37 +210,37 @@ namespace CuFunc
 			return v1 >> v2;
 		}
 	};
-	Make2Operator(BitRightShift, BitRightShift());
+	CuFunc__Make2Operator(BitRightShift, BitRightShift());
 #pragma endregion Arithmetic
 
 #pragma region Logical
 	using LogicalNot = std::logical_not<>;
 
 	using LogicalAnd = std::logical_and<>;
-	Make2Operator(LogicalAnd, std::logical_and<>());
+	CuFunc__Make2Operator(LogicalAnd, std::logical_and<>());
 
 	using LogicalOr = std::logical_or<>;
-	Make2Operator(LogicalOr, std::logical_or<>());
+	CuFunc__Make2Operator(LogicalOr, std::logical_or<>());
 #pragma endregion Logical
 
 #pragma region Comparison
 	using Equal = std::equal_to<>;
-	Make2Operator(Equal, std::equal_to<>());
+	CuFunc__Make2Operator(Equal, std::equal_to<>());
 
 	using NotEqual = std::not_equal_to<>;
-	Make2Operator(NotEqual, std::not_equal_to<>());
+	CuFunc__Make2Operator(NotEqual, std::not_equal_to<>());
 
 	using Greater = std::greater<>;
-	Make2Operator(Greater, std::greater<>());
+	CuFunc__Make2Operator(Greater, std::greater<>());
 
 	using Less = std::less<>;
-	Make2Operator(Less, std::less<>());
+	CuFunc__Make2Operator(Less, std::less<>());
 
 	using GreaterEqual = std::greater_equal<>;
-	Make2Operator(GreaterEqual, std::greater_equal<>());
+	CuFunc__Make2Operator(GreaterEqual, std::greater_equal<>());
 
 	using LessEqual = std::less_equal<>;
-	Make2Operator(LessEqual, std::less_equal<>());
+	CuFunc__Make2Operator(LessEqual, std::less_equal<>());
 #pragma endregion Comparison
 
 #pragma region MemberAccess
@@ -244,7 +252,7 @@ namespace CuFunc
 			return v1[v2];
 		}
 	};
-	Make2Operator(Subscript, Subscript{});
+	CuFunc__Make2Operator(Subscript, Subscript{});
 
 	struct Indirection
 	{
@@ -274,7 +282,7 @@ namespace CuFunc
 			return v1, v2;
 		}
 	};
-	Make2Operator(Comma, Comma{});
+	CuFunc__Make2Operator(Comma, Comma{});
 
 	template <typename T>
 	struct StaticCast
@@ -380,7 +388,7 @@ namespace CuFunc
 	template <typename Fn>
 	struct FunctionHelper;
 
-#define FunctionHelperBody                                                             \
+#define CuFunc__HelperBody                                                             \
 	{                                                                                  \
 		using Result = TR;                                                             \
 		static constexpr auto ArgsN = sizeof...(TArgs);                                \
@@ -392,15 +400,15 @@ namespace CuFunc
 	}
 
 	template <typename TR, typename... TArgs>
-	struct FunctionHelper<TR(TArgs...)> FunctionHelperBody;
+	struct FunctionHelper<TR(TArgs...)> CuFunc__HelperBody;
 
 	template <typename TR, typename... TArgs>
-	struct FunctionHelper<std::function<TR(TArgs...)>> FunctionHelperBody;
+	struct FunctionHelper<std::function<TR(TArgs...)>> CuFunc__HelperBody;
 
 	template <typename Fn, typename TR, typename... TArgs>
-	struct FunctionHelper<TR (Fn::*)(TArgs...)> FunctionHelperBody;
+	struct FunctionHelper<TR (Fn::*)(TArgs...)> CuFunc__HelperBody;
 
-#define MakeConditional(name, tf, ff)                                        \
+#define CuFunc__MakeConditional(name, tf, ff)                                        \
 	template <typename CondFn, typename TrueFn, typename FalseFn>            \
 	struct Conditional##name                                                 \
 	{                                                                        \
@@ -418,10 +426,10 @@ namespace CuFunc
 		}                                                                    \
 	}
 
-	MakeConditional(_0_0, , );
-	MakeConditional(_1_1, v, v);
-	MakeConditional(_1_0, v, );
-	MakeConditional(_0_1, , v);
+	CuFunc__MakeConditional(_0_0, , );
+	CuFunc__MakeConditional(_1_1, v, v);
+	CuFunc__MakeConditional(_1_0, v, );
+	CuFunc__MakeConditional(_0_1, , v);
 
 	template <typename T>
 	struct Array
@@ -488,7 +496,7 @@ namespace CuFunc
 		[[nodiscard]] decltype(auto) Average() const
 		{
 			if (Empty())
-				throw __Func_Empty_Seq_Exception__;
+				throw CuFunc__EmptySeqException;
 			return Sum() / static_cast<ValueType>(Data.size());
 		}
 
@@ -505,7 +513,7 @@ namespace CuFunc
 			const std::size_t n1 = std::distance(Data.begin() + srcIdx, Data.end());
 			const std::size_t n2 = std::distance(destArr.Data.begin() + destIdx, destArr.Data.end());
 			if (n1 < count || n2 < count)
-				throw __Func_Out_Of_Range_Exception__;
+				throw CuFunc__OutOfRangeException;
 			Array buf(destArr.Data);
 			std::copy_n(Data.begin() + srcIdx, count, buf.Data.begin() + destIdx);
 			return buf;
@@ -587,7 +595,7 @@ namespace CuFunc
 		[[nodiscard]] decltype(auto) DistinctBy(Func &&fn) const
 		{
 			Array<ValueType> buf;
-			std::unordered_set<decltype(fn(Data.at(0)))> cache;
+			std::unordered_set<decltype(fn(std::declval<const ValueType &>()))> cache;
 			for (const auto &i : Data)
 			{
 				const auto v = fn(i);
@@ -607,7 +615,7 @@ namespace CuFunc
 		[[nodiscard]] decltype(auto) ExactlyOne() const
 		{
 			if (Length() != 1)
-				throw __Func_One_Element_Exception__;
+				throw CuFunc__OneElementException;
 			return Data[0];
 		}
 
@@ -648,10 +656,10 @@ namespace CuFunc
 		[[nodiscard]] decltype(auto) Find(Func &&fn) const
 		{
 			if (Empty())
-				throw __Func_Empty_Seq_Exception__;
+				throw CuFunc__EmptySeqException;
 			const auto pos = std::find_if(Data.begin(), Data.end(), fn);
 			if (pos == Data.end())
-				throw __Func_Not_Found_Exception__;
+				throw CuFunc__NotFoundException;
 			return *pos;
 		}
 
@@ -659,10 +667,10 @@ namespace CuFunc
 		[[nodiscard]] decltype(auto) FindIndex(Func &&fn) const
 		{
 			if (Empty())
-				throw __Func_Empty_Seq_Exception__;
+				throw CuFunc__EmptySeqException;
 			const auto pos = std::find_if(Data.begin(), Data.end(), fn);
 			if (pos == Data.end())
-				throw __Func_Not_Found_Exception__;
+				throw CuFunc__NotFoundException;
 			return std::distance(Data.begin(), pos);
 		}
 
@@ -702,7 +710,7 @@ namespace CuFunc
 		[[nodiscard]] decltype(auto) ForAll(Func &&fn) const
 		{
 			if (Empty())
-				throw __Func_Empty_Seq_Exception__;
+				throw CuFunc__EmptySeqException;
 			return std::all_of(Data.begin(), Data.end(), fn);
 		}
 
@@ -721,7 +729,7 @@ namespace CuFunc
 		template <typename Func>
 		[[nodiscard]] decltype(auto) GroupBy(Func &&fn) const
 		{
-			using K = decltype(fn(Data.at(0)));
+			using K = decltype(fn(std::declval<const ValueType &>()));
 			using V = Array<ValueType>;
 			std::unordered_map<K, V> buf;
 			for (std::size_t i = 0; i < Length(); ++i)
@@ -744,14 +752,14 @@ namespace CuFunc
 		[[nodiscard]] decltype(auto) Head() const
 		{
 			if (Empty())
-				throw __Func_One_Element_Exception__;
+				throw CuFunc__OneElementException;
 			return Data[0];
 		}
 
 		[[nodiscard]] decltype(auto) HeadTail() const
 		{
 			if (Empty())
-				throw __Func_One_Element_Exception__;
+				throw CuFunc__OneElementException;
 			return std::make_pair(Head(), Skip(1));
 		}
 
@@ -798,7 +806,7 @@ namespace CuFunc
 		[[nodiscard]] decltype(auto) Last()
 		{
 			if (Empty())
-				throw __Func_Empty_Seq_Exception__;
+				throw CuFunc__EmptySeqException;
 			return *Data.rbegin();
 		}
 
@@ -810,7 +818,7 @@ namespace CuFunc
 		template <typename Func>
 		[[nodiscard]] decltype(auto) Map(Func &&fn) const
 		{
-			Array<decltype(fn(Data.at(0)))> buf;
+			Array<decltype(fn(std::declval<const ValueType &>()))> buf;
 			std::transform(Data.begin(), Data.end(), std::back_inserter(buf.Data), fn);
 			return buf;
 		}
@@ -818,7 +826,7 @@ namespace CuFunc
 		template <typename Func, typename... Arrays>
 		[[nodiscard]] decltype(auto) Map(Func &&fn, Arrays &&...arrays) const
 		{
-			Array<decltype(fn(Data.at(0), MapNth(0, arrays)...))> buf;
+			Array<decltype(fn(std::declval<const ValueType &>(), MapNth(0, arrays)...))> buf;
 			const auto n = std::min({Length(), MapLength(arrays)...});
 			for (std::size_t i = 0; i < n; ++i)
 				buf.Data.emplace_back(fn(Nth(i), MapNth(i, arrays)...));
@@ -828,7 +836,7 @@ namespace CuFunc
 		template <typename Func>
 		[[nodiscard]] decltype(auto) Mapi(Func &&fn) const
 		{
-			Array<decltype(fn(0, Data.at(0)))> buf;
+			Array<decltype(fn(std::size_t{}, std::declval<const ValueType &>()))> buf;
 			std::transform(Data.begin(), Data.end(), std::back_inserter(buf.Data),
 						   [&, i = static_cast<std::size_t>(0)](const auto &it) mutable
 						   { return fn(i++, it); });
@@ -838,20 +846,17 @@ namespace CuFunc
 		template <typename Func, typename... Arrays>
 		[[nodiscard]] decltype(auto) Mapi(Func &&fn, Arrays &&...arrays) const
 		{
-			Array<decltype(fn(0, Data.at(0), MapNth(0, arrays)...))> buf;
-			std::transform(Data.begin(), Data.end(), std::back_inserter(buf.Data),
-						   [&, i = static_cast<std::size_t>(0)](const auto &it) mutable
-						   {
-							   ++i;
-							   return fn(i - 1, it, MapNth(i - 1, arrays)...);
-						   });
+			Array<decltype(fn(std::size_t{}, std::declval<const ValueType &>(), MapNth(0, arrays)...))> buf;
+			const auto n = std::min({Length(), MapLength(arrays)...});
+			for (std::size_t i = 0; i < n; ++i)
+				buf.Data.emplace_back(fn(i, Nth(i), MapNth(i, arrays)...));
 			return buf;
 		}
 
 		[[nodiscard]] decltype(auto) Max() const
 		{
 			if (Empty())
-				throw __Func_Empty_Seq_Exception__;
+				throw CuFunc__EmptySeqException;
 			return *std::max_element(Data.begin(), Data.end());
 		}
 
@@ -859,7 +864,7 @@ namespace CuFunc
 		[[nodiscard]] decltype(auto) MaxBy(Func &&fn) const
 		{
 			if (Empty())
-				throw __Func_Empty_Seq_Exception__;
+				throw CuFunc__EmptySeqException;
 			return *std::max_element(Data.begin(), Data.end(),
 									 [&](const auto &a, const auto &b)
 									 { return std::less<>{}(fn(a), fn(b)); });
@@ -868,7 +873,7 @@ namespace CuFunc
 		[[nodiscard]] decltype(auto) Min() const
 		{
 			if (Empty())
-				throw __Func_Empty_Seq_Exception__;
+				throw CuFunc__EmptySeqException;
 			return *std::min_element(Data.begin(), Data.end());
 		}
 
@@ -876,7 +881,7 @@ namespace CuFunc
 		[[nodiscard]] decltype(auto) MinBy(Func &&fn) const
 		{
 			if (Empty())
-				throw __Func_Empty_Seq_Exception__;
+				throw CuFunc__EmptySeqException;
 			return *std::min_element(Data.begin(), Data.end(),
 									 [&](const auto &a, const auto &b)
 									 { return std::less<>()(fn(a), fn(b)); });
@@ -916,7 +921,7 @@ namespace CuFunc
 			{
 				const auto p = fn(i);
 				if (buf.Nth(p).has_value())
-					throw __Func_Ex__(DataException, "the function did not compute a permutation");
+					throw CuFunc__Ex(DataException, "the function did not compute a permutation");
 				buf.Data[p] = Data[i];
 			}
 			return buf.Map([](const auto &x)
@@ -927,13 +932,13 @@ namespace CuFunc
 		[[nodiscard]] decltype(auto) Pick(Func &&fn) const
 		{
 			if (Empty())
-				throw __Func_Empty_Seq_Exception__;
+				throw CuFunc__EmptySeqException;
 			for (const auto &it : Data)
 			{
 				if (const auto val = fn(it); val.has_value())
 					return (decltype(fn(Data[0])))val.value();
 			}
-			throw __Func_Not_Found_Exception__;
+			throw CuFunc__NotFoundException;
 		}
 
 		static decltype(auto) Range(const ValueType &begin, const ValueType &end)
@@ -963,7 +968,7 @@ namespace CuFunc
 		[[nodiscard]] decltype(auto) Reduce(Func &&fn) const
 		{
 			if (Empty())
-				throw __Func_Empty_Seq_Exception__;
+				throw CuFunc__EmptySeqException;
 			return std::reduce(Data.begin() + 1, Data.end(), *Data.begin(), fn);
 		}
 
@@ -971,7 +976,7 @@ namespace CuFunc
 		[[nodiscard]] decltype(auto) ReduceBack(Func &&fn) const
 		{
 			if (Empty())
-				throw __Func_Empty_Seq_Exception__;
+				throw CuFunc__EmptySeqException;
 			return std::reduce(Data.rbegin() + 1, Data.rend(), *Data.rbegin(), fn);
 		}
 
@@ -1025,7 +1030,7 @@ namespace CuFunc
 		[[nodiscard]] decltype(auto) Skip(const std::size_t &count) const
 		{
 			if (count > Length())
-				throw __Func_Out_Of_Range_Exception__;
+				throw CuFunc__OutOfRangeException;
 			Array<ValueType> buf;
 			std::copy(Data.begin() + count, Data.end(), std::back_inserter(buf.Data));
 			return buf;
@@ -1090,7 +1095,7 @@ namespace CuFunc
 		{
 
 			if (start + size > Length())
-				throw __Func_Out_Of_Range_Exception__;
+				throw CuFunc__OutOfRangeException;
 			Array<ValueType> buf;
 			std::copy_n(Data.begin() + start, size, std::back_inserter(buf.Data));
 			return buf;
@@ -1110,7 +1115,7 @@ namespace CuFunc
 		[[nodiscard]] decltype(auto) Take(const std::size_t &count) const
 		{
 			if (count > Length())
-				throw __Func_Out_Of_Range_Exception__;
+				throw CuFunc__OutOfRangeException;
 			Array<ValueType> buf;
 			std::copy_n(Data.begin(), count, std::back_inserter(buf.Data));
 			return buf;
@@ -1128,7 +1133,7 @@ namespace CuFunc
 		[[nodiscard]] decltype(auto) Tail() const
 		{
 			if (Empty())
-				throw __Func_One_Element_Exception__;
+				throw CuFunc__OneElementException;
 			Array<ValueType> buf;
 			std::copy(Data.begin() + 1, Data.end(), std::back_inserter(buf.Data));
 			return buf;
@@ -1158,7 +1163,7 @@ namespace CuFunc
 		template <typename Func>
 		[[nodiscard]] decltype(auto) TryPick(Func &&fn) const
 		{
-			using Type = std::optional<decltype(fn(Data.at(0)))>;
+			using Type = std::optional<decltype(fn(std::declval<const ValueType &>()))>;
 			for (const auto &it : Data)
 			{
 				if (const auto val = fn(it); val.has_value())
@@ -1237,9 +1242,9 @@ namespace CuFunc
 	};
 } // namespace Func
 
-#undef __Func_Ex__
+#undef CuFunc__Ex
 
-#undef __Func_Empty_Seq_Exception__
-#undef __Func_One_Element_Exception__
-#undef __Func_Not_Found_Exception__
-#undef __Func_Out_Of_Range_Exception__
+#undef CuFunc__EmptySeqException
+#undef CuFunc__OneElementException
+#undef CuFunc__NotFoundException
+#undef CuFunc__OutOfRangeException

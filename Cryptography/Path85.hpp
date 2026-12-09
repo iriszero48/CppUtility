@@ -1,5 +1,10 @@
 #pragma once
 
+/**
+ * @file Path85.hpp
+ * @brief 路径安全 Base85 变体。
+ */
+
 #include "Base85.hpp"
 
 namespace CuCrypto

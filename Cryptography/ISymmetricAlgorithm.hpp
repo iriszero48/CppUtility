@@ -1,5 +1,10 @@
 #pragma once
 
+/**
+ * @file ISymmetricAlgorithm.hpp
+ * @brief 对称加密算法接口。
+ */
+
 namespace CuCrypto
 {
 	template <typename T>

@@ -1,13 +1,24 @@
 #pragma once
 
+/**
+ * @file Thread.hpp
+ * @brief 线程同步、通道 @c Channel 、协程生成器等（命名空间 @c CuThread ）。
+ *
+ * @par 相关宏
+ * - @c CU_THREAD_HAS_GENERATOR ：在具备 @c __cpp_lib_coroutine 时自动定义。
+ */
+
 #include <condition_variable>
 #include <mutex>
 #include <list>
 #include <optional>
 #include <atomic>
+#include <version>
 
-#ifdef __cpp_lib_coroutine
+#if defined(__cpp_lib_coroutine) && __cpp_lib_coroutine >= 201902L
+#include <concepts>
 #include <coroutine>
+#define CU_THREAD_HAS_GENERATOR 1
 #endif
 
 namespace CuThread
@@ -40,21 +51,21 @@ namespace CuThread
 
         void Write(T &&data)
         {
-            std::unique_lock lock(mtx);
+            std::unique_lock lock(mtx_);
             if constexpr (Limit != 0)
-                writeCond.wait(lock, [&]()
+                writeCond_.wait(lock, [&]()
                                {
                 if constexpr (Limit == Dynamics)
                 {
-                    return buffer.size() < DynLimit;
+                    return buffer_.size() < DynLimit;
                 }
                 else
                 {
-                    return buffer.size() < Limit;
+                    return buffer_.size() < Limit;
                 } });
-            buffer.push_back(std::move(data));
+            buffer_.push_back(std::move(data));
             lock.unlock();
-            readCond.notify_all();
+            readCond_.notify_all();
         }
 
         template <typename... Args>
@@ -66,52 +77,52 @@ namespace CuThread
 
         T Read()
         {
-            std::unique_lock lock(mtx);
-            readCond.wait(lock, [&]()
-                          { return !buffer.empty(); });
-            auto item = std::move(buffer.front());
-            buffer.pop_front();
+            std::unique_lock lock(mtx_);
+            readCond_.wait(lock, [&]()
+                          { return !buffer_.empty(); });
+            auto item = std::move(buffer_.front());
+            buffer_.pop_front();
             lock.unlock();
             if constexpr (Limit != 0)
-                writeCond.notify_all();
+                writeCond_.notify_all();
             return std::move(item);
         }
 
         [[nodiscard]] auto Length() const
         {
-            return buffer.size();
+            return buffer_.size();
         }
 
         [[nodiscard]] auto Empty() const
         {
-            return buffer.empty();
+            return buffer_.empty();
         }
 
     private:
-        std::list<T> buffer{};
-        std::mutex mtx{};
-        std::condition_variable readCond{};
-        std::condition_variable writeCond{};
+        std::list<T> buffer_{};
+        std::mutex mtx_{};
+        std::condition_variable readCond_{};
+        std::condition_variable writeCond_{};
     };
 
     class Semaphore
     {
     public:
-	    explicit Semaphore(const size_t count) : count(count) {}
+	    explicit Semaphore(const size_t count) : count_(count) {}
 
         void Release()
         {
-            std::unique_lock lock(mtx);
-            count++;
+            std::unique_lock lock(mtx_);
+            count_++;
             lock.unlock();
-            cv.notify_one();
+            cv_.notify_one();
         }
 
         void WaitOne()
         {
-            std::unique_lock lock(mtx);
-            cv.wait(lock, [&]() { return count != 0; });
-            count--;
+            std::unique_lock lock(mtx_);
+            cv_.wait(lock, [&]() { return count_ != 0; });
+            count_--;
         }
 
         void lock()
@@ -125,9 +136,9 @@ namespace CuThread
 	    }
 
     private:
-        std::mutex mtx;
-        std::condition_variable cv;
-        size_t count;
+        std::mutex mtx_;
+        std::condition_variable cv_;
+        size_t count_;
     };
 
     template <typename T>
@@ -145,13 +156,13 @@ namespace CuThread
             Node *Head;
         };
 
-        std::atomic<TagNode> head = TagNode{0, nullptr};
+        std::atomic<TagNode> head_ = TagNode{0, nullptr};
 
     public:
         void Push(const T &value)
         {
             TagNode next = TagNode{};
-            TagNode orig = head.load(std::memory_order_relaxed);
+            TagNode orig = head_.load(std::memory_order_relaxed);
             Node *node = new Node{};
             node->Data = value;
             do
@@ -159,7 +170,7 @@ namespace CuThread
                 node->Next = orig.Head;
                 next.Head = node;
                 next.Tag = orig.Tag + 1;
-            } while (!head.compare_exchange_weak(orig, next,
+            } while (!head_.compare_exchange_weak(orig, next,
                                                  std::memory_order_release,
                                                  std::memory_order_relaxed));
         }
@@ -167,14 +178,14 @@ namespace CuThread
         std::optional<T> Pop()
         {
             TagNode next = TagNode{};
-            TagNode orig = head.load(std::memory_order_relaxed);
+            TagNode orig = head_.load(std::memory_order_relaxed);
             do
             {
                 if (orig.Head == nullptr)
                     return std::nullopt;
                 next.Head = orig.Head->Next;
                 next.Tag = orig.Tag + 1;
-            } while (!head.compare_exchange_weak(orig, next,
+            } while (!head_.compare_exchange_weak(orig, next,
                                                  std::memory_order_release,
                                                  std::memory_order_relaxed));
             const auto res = orig.Head->Data;
@@ -183,7 +194,7 @@ namespace CuThread
         }
     };
 
-#ifdef __cpp_lib_coroutine
+#ifdef CU_THREAD_HAS_GENERATOR
     template <std::movable T>
     class Generator
     {
@@ -221,36 +232,36 @@ namespace CuThread
 
         using Handle = std::coroutine_handle<promise_type>;
 
-        explicit Generator(const Handle handle) : m_coroutine{handle}
+        explicit Generator(const Handle handle) : coroutine_{handle}
         {
         }
 
         Generator() = default;
         ~Generator()
         {
-            if (m_coroutine)
+            if (coroutine_)
             {
-                m_coroutine.destroy();
+                coroutine_.destroy();
             }
         }
 
         Generator(const Generator &) = delete;
         Generator &operator=(const Generator &) = delete;
 
-        Generator(Generator &&other) noexcept : m_coroutine{other.m_coroutine}
+        Generator(Generator &&other) noexcept : coroutine_{other.coroutine_}
         {
-            other.m_coroutine = {};
+            other.coroutine_ = {};
         }
         Generator &operator=(Generator &&other) noexcept
         {
             if (this != &other)
             {
-                if (m_coroutine)
+                if (coroutine_)
                 {
-                    m_coroutine.destroy();
+                    coroutine_.destroy();
                 }
-                m_coroutine = other.m_coroutine;
-                other.m_coroutine = {};
+                coroutine_ = other.coroutine_;
+                other.coroutine_ = {};
             }
             return *this;
         }
@@ -266,40 +277,30 @@ namespace CuThread
 
             Iter &operator++()
             {
-                m_coroutine.resume();
+                coroutine_.resume();
                 return *this;
             }
 
             const T &operator*() const
             {
-                return *m_coroutine.promise().current_value;
+                return *coroutine_.promise().current_value;
             }
 
             bool operator==(std::default_sentinel_t) const
             {
-                return !m_coroutine || !m_coroutine.promise().current_value.has_value();
+                return !coroutine_ || !coroutine_.promise().current_value.has_value();
             }
 
             bool operator==(const Iter &it) const
             {
-                bool lv = false;
-                if (m_coroutine)
-                    lv = true;
-                if (lv)
-                    lv = m_coroutine.promise().current_value.has_value();
-
-                bool rv = false;
-                if (it.m_coroutine)
-                    rv = true;
-                if (rv)
-                    rv = it.m_coroutine.promise().current_value.has_value();
+                const bool lv = coroutine_ && coroutine_.promise().current_value.has_value();
+                const bool rv = it.coroutine_ && it.coroutine_.promise().current_value.has_value();
 
                 if (lv && rv)
-                {
-                    return *m_coroutine.promise().current_value == *it.m_coroutine.promise().current_value;
-                }
+                    return *coroutine_.promise().current_value == *it.coroutine_.promise().current_value;
 
-                return false;
+                // Both exhausted / default-constructed iterators compare equal (range-for end).
+                return !lv && !rv;
             }
 
             bool operator!=(const Iter &it) const
@@ -308,19 +309,19 @@ namespace CuThread
             }
 
             Iter() = default;
-            explicit Iter(const Handle coroutine) : m_coroutine{coroutine} {}
+            explicit Iter(const Handle coroutine) : coroutine_{coroutine} {}
 
         private:
-            Handle m_coroutine{};
+            Handle coroutine_{};
         };
 
         Iter begin()
         {
-            if (m_coroutine)
+            if (coroutine_)
             {
-                m_coroutine.resume();
+                coroutine_.resume();
             }
-            return Iter{m_coroutine};
+            return Iter{coroutine_};
         }
 
         Iter end()
@@ -329,7 +330,7 @@ namespace CuThread
         }
 
     private:
-        Handle m_coroutine;
+        Handle coroutine_;
     };
 #endif
 }

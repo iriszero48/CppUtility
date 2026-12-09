@@ -1,5 +1,11 @@
 #pragma once
 
+/**
+ * @file Except.hpp
+ * @brief 异常基类与 @c CuExcept_MakeException 宏（命名空间 @c CuExcept ）。
+ * @note 支持 UTF-8 消息（@c U8Exception ）、源位置与附加数据。
+ */
+
 #include <utility>
 #include <any>
 #include <string>
@@ -56,7 +62,7 @@ namespace CuExcept
 		std::any Data{};
 
 	private:
-        U8Str whatBuff = u8"an Exception";
+        U8Str whatBuff_ = u8"an Exception";
 
 	public:
 		ExceptionBase(T message, T exceptionName = CuExcept_GetExceptionName(ExceptionBase, ), CuUtil::Source::SourceLocationType source = CuUtil_Source_Current,
@@ -95,26 +101,33 @@ namespace CuExcept
 			auto msg = ToString();
 			if constexpr (std::is_same_v<T, U8Str>)
 			{
-				whatBuff = std::move(msg);
+				whatBuff_ = std::move(msg);
 			}
 			else
 			{
-				whatBuff = (const U8Str::value_type *)std::filesystem::path(msg).u8string().c_str();
+				const auto u8 = std::filesystem::path(msg).u8string();
+				whatBuff_.assign(u8.begin(), u8.end());
 			}
 		}
 
 		[[nodiscard]] char const *what() const noexcept override
 		{
-			return reinterpret_cast<const char *>(whatBuff.c_str());
+			return reinterpret_cast<const char *>(whatBuff_.c_str());
 		}
 
 		[[nodiscard]] virtual T ToString() const
 		{
 			using namespace std::string_view_literals;
-			return Appends(
+			const char *file = Source.file_name();
+			const char *func = Source.function_name();
+			if (!file)
+				file = "";
+			if (!func)
+				func = "";
+			return appends(
 				ExceptionName, ": "sv, Message, "\n  at "sv,
-				std::filesystem::path(Source.file_name()).filename().string<typename T::value_type>(), ":"sv, std::to_string(Source.line()),
-				" "sv, std::string_view(Source.function_name()), "\n"sv, StackTrace.ToString());
+				std::filesystem::path(file).filename().string<typename T::value_type>(), ":"sv, std::to_string(Source.line()),
+				" "sv, std::string_view(func), "\n"sv, StackTrace.ToString());
 		}
 
 		template <typename Str>
@@ -132,32 +145,32 @@ namespace CuExcept
 
 	private:
 		template <typename Ct>
-		static void Append(T &str, const std::basic_string_view<Ct> &data)
+		static void append(T &str, const std::basic_string_view<Ct> &data)
 		{
 			str.append(std::filesystem::path(data).string<typename T::value_type>());
 		}
 
-		static void Append(T &str, const std::basic_string_view<typename T::value_type> &data)
+		static void append(T &str, const std::basic_string_view<typename T::value_type> &data)
 		{
 			str.append(data);
 		}
 
 		template <typename Ct>
-		static void Append(T &str, const std::basic_string<Ct> &data)
+		static void append(T &str, const std::basic_string<Ct> &data)
 		{
-			Append(str, std::basic_string_view<Ct>(data));
+			append(str, std::basic_string_view<Ct>(data));
 		}
 
-		static void Append(T &str, const std::basic_string<typename T::value_type> &data)
+		static void append(T &str, const std::basic_string<typename T::value_type> &data)
 		{
 			str.append(data);
 		}
 
 		template <typename... Args>
-		static T Appends(Args &&...args)
+		static T appends(Args &&...args)
 		{
 			T str{};
-			(Append(str, std::forward<Args>(args)), ...);
+			(append(str, std::forward<Args>(args)), ...);
 			return str;
 		}
 	};
@@ -185,15 +198,15 @@ namespace CuExcept
 		{                                                                          \
 		}                                                                          \
 	};
-#define CuExcept_MakeExceptionInstImpl(func, ex, ...) ex(func(__VA_ARGS__))
+#define CuExcept__MakeExceptionInstImpl(func, ex, ...) ex(func(__VA_ARGS__))
 
-#define CuExcept_MakeExceptionInstFormat(ex, ...) CuExcept_MakeExceptionInstImpl(CuStr::Format, ex, __VA_ARGS__)
-#define CuExcept_MakeExceptionInstFormatU8(ex, ...) CuExcept_MakeExceptionInstImpl(CuStr::FormatU8, ex, __VA_ARGS__)
+#define CuExcept_MakeExceptionInstFormat(ex, ...) CuExcept__MakeExceptionInstImpl(CuStr::Format, ex, __VA_ARGS__)
+#define CuExcept_MakeExceptionInstFormatU8(ex, ...) CuExcept__MakeExceptionInstImpl(CuStr::FormatU8, ex, __VA_ARGS__)
 
-#define CuExcept_MakeExceptionInstAppends(ex, ...) CuExcept_MakeExceptionInstImpl(CuStr::Appends, ex, __VA_ARGS__)
-#define CuExcept_MakeExceptionInstAppendsU8(ex, ...) CuExcept_MakeExceptionInstImpl(CuStr::AppendsU8, ex, __VA_ARGS__)
+#define CuExcept_MakeExceptionInstAppends(ex, ...) CuExcept__MakeExceptionInstImpl(CuStr::Appends, ex, __VA_ARGS__)
+#define CuExcept_MakeExceptionInstAppendsU8(ex, ...) CuExcept__MakeExceptionInstImpl(CuStr::AppendsU8, ex, __VA_ARGS__)
 
 #define CuExcept_MakeExceptionInstConstexprAppends(ex, ...) ex(CuUtil::String::Append(__VA_ARGS__).data())
 #define CuExcept_MakeExceptionInstConstexprAppendsU8(ex, ...) CuExcept_MakeExceptionInstConstexprAppends(ex, __VA_ARGS__)
 
-#define CuExcept_MakeExceptionInstCombine(ex, ...) CuExcept_MakeExceptionInstImpl(CuStr::Format, ex, __VA_ARGS__)
+#define CuExcept_MakeExceptionInstCombine(ex, ...) CuExcept__MakeExceptionInstImpl(CuStr::Format, ex, __VA_ARGS__)

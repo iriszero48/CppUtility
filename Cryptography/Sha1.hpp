@@ -1,9 +1,18 @@
 #pragma once
 
+/**
+ * @file Sha1.hpp
+ * @brief SHA-1 哈希。
+ */
+
 #include "IHashAlgorithm.hpp"
+#include "Bit/Bit.hpp"
 
 namespace CuCrypto
 {
+	using CuBit::Endian;
+	using CuBit::ByteSwap;
+
 	namespace Detail::Sha1
 	{
 		enum class Round
@@ -70,46 +79,46 @@ namespace CuCrypto
 	public:
 		using HashValueType = HashValueType;
 
-		Sha1() : data({{0x67452301, 0xefcdab89, 0x98badcfe, 0x10325476, 0xc3d2e1f0}}) {}
+		Sha1() : data_({{0x67452301, 0xefcdab89, 0x98badcfe, 0x10325476, 0xc3d2e1f0}}) {}
 
 		void AppendCore(const std::uint8_t *buf, std::uint64_t len)
 		{
-			if (bufferLen != 0)
+			if (bufferLen_ != 0)
 			{
-				const std::uint64_t emp = 64u - bufferLen;
+				const std::uint64_t emp = 64u - bufferLen_;
 				if (len < emp)
 				{
-					std::copy_n(buf, len, buffer + bufferLen);
-					bufferLen += len;
+					std::copy_n(buf, len, buffer_ + bufferLen_);
+					bufferLen_ += len;
 					return;
 				}
 
-				std::copy_n(buf, emp, buffer + bufferLen);
+				std::copy_n(buf, emp, buffer_ + bufferLen_);
 				buf += emp;
 				len -= emp;
-				Append64(data, buffer, 1);
-				length += 64;
-				bufferLen = 0;
+				append64(data_, buffer_, 1);
+				length_ += 64;
+				bufferLen_ = 0;
 			}
 
 			const auto n = len >> 6u; // = len / 64
 			const auto nByte = n * 64u;
-			Append64(data, buf, n);
-			length += nByte;
-			bufferLen = len & 0x3fu; // = len % 64
-			if (bufferLen != 0)
-				std::copy_n(buf + nByte, bufferLen, buffer);
+			append64(data_, buf, n);
+			length_ += nByte;
+			bufferLen_ = len & 0x3fu; // = len % 64
+			if (bufferLen_ != 0)
+				std::copy_n(buf + nByte, bufferLen_, buffer_);
 		}
 
 		HashType Digest() const
 		{
 			using namespace CuBit;
 
-			DigestData dat = data;
-			auto len = length;
-			auto bufLen = bufferLen;
+			DigestData dat = data_;
+			auto len = length_;
+			auto bufLen = bufferLen_;
 			std::uint8_t buf[64];
-			std::copy_n(buffer, bufLen, buf);
+			std::copy_n(buffer_, bufLen, buf);
 
 			len += bufLen;
 			len <<= 3u; // *= 8
@@ -119,7 +128,7 @@ namespace CuCrypto
 			if (emp < 8u)
 			{
 				memset(buf + bufLen, 0u, emp);
-				Append64(dat, buf, 1);
+				append64(dat, buf, 1);
 				bufLen = 0;
 				emp = 64u;
 			}
@@ -128,7 +137,7 @@ namespace CuCrypto
 			if constexpr (Endian::Native == Endian::Little)
 				len = ByteSwap(len);
 			memcpy(buf + 56, &len, 8);
-			Append64(dat, buf, 1);
+			append64(dat, buf, 1);
 
 			if constexpr (Endian::Native == Endian::Little)
 			{
@@ -151,12 +160,12 @@ namespace CuCrypto
 			std::uint8_t Word[20];
 		};
 
-		DigestData data;
-		std::uint8_t buffer[64]{0};
-		std::uint8_t bufferLen = 0;
-		std::uint64_t length = 0;
+		DigestData data_;
+		std::uint8_t buffer_[64]{0};
+		std::uint8_t bufferLen_ = 0;
+		std::uint64_t length_ = 0;
 
-		void Append64(DigestData &dat, const std::uint8_t *buf, std::uint64_t n) const
+		void append64(DigestData &dat, const std::uint8_t *buf, std::uint64_t n) const
 		{
 			using namespace Detail::Sha1;
 			using namespace CuBit;
@@ -281,5 +290,5 @@ namespace CuCrypto
 		}
 	};
 
-	CuCrypto_MakeU8ArrayHashImpl(Sha1::HashValueType);
+	CuCrypto__MakeU8ArrayHashImpl(Sha1::HashValueType);
 }

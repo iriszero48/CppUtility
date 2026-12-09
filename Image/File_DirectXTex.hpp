@@ -1,7 +1,8 @@
 #pragma once
-// CU_IMG_DIRECTXTEX_HAS_WIC
 
-#ifdef CU_IMG_DIRECTXTEX_HAS_WIC
+// CU_IMG_DIRECTXTEX_USE_WIC
+
+#ifdef CU_IMG_DIRECTXTEX_USE_WIC
 #include <wincodec.h>
 #include <propvarutil.h>
 #include <strsafe.h>
@@ -17,7 +18,7 @@ namespace CuImg::Detail::DxTex
 {
 	namespace Api
 	{
-#ifdef CU_IMG_DIRECTXTEX_HAS_WIC
+#ifdef CU_IMG_DIRECTXTEX_USE_WIC
 		inline void Compress(ID3D11Device *pDevice,
 			const DirectX::Image &srcImage,
 			DXGI_FORMAT format,
@@ -91,7 +92,7 @@ namespace CuImg::Detail::DxTex
 			CuImg__DxTex_WIN_API(DirectX::SaveToHDRFile(image, szFile));
 		}
 
-#ifdef CU_IMG_DIRECTXTEX_HAS_WIC
+#ifdef CU_IMG_DIRECTXTEX_USE_WIC
 		inline void LoadFromWICFile(const wchar_t *szFile,
 									DirectX::WIC_FLAGS flags, DirectX::TexMetadata *metadata,
 									DirectX::ScratchImage &image,
@@ -122,11 +123,11 @@ namespace CuImg::Detail::DxTex
 		TIFF
 	};
 
-#ifdef CU_IMG_DIRECTXTEX_HAS_WIC
+#ifdef CU_IMG_DIRECTXTEX_USE_WIC
 	inline void DirectXTexWicLoadInfo(IWICMetadataQueryReader *reader,
-									  decltype(DirectXTexContext::LoadInfo::WicProps) &dict)
+									  decltype(DirectXTexSubContext::LoadInfo::WicProps) &dict)
 	{
-		for (const auto &kv : CuEnum::Values<DirectXTexContext::PhotoProp>())
+		for (const auto &kv : CuEnum::Values<DirectXTexSubContext::PhotoProp>())
 		{
 			const auto k = CuStr::FormatW("System.Photo.{}", CuEnum::ToString(kv));
 
@@ -144,53 +145,53 @@ namespace CuImg::Detail::DxTex
 				{
 					clear();
 					if (hr != WINCODEC_ERR_PROPERTYNOTFOUND && hr != WINCODEC_ERR_PROPERTYNOTSUPPORTED)
-						OutputDebugString(std::filesystem::path(CuStr::Combine(
+						OutputDebugStringW(std::filesystem::path(CuStr::Combine(
 																	CuImg_DirectXTexException(u8"[IWICMetadataQueryReader::GetMetadataByName] ", ErrStr(hr)).what()))
-											  .native()
+											  .wstring()
 											  .c_str());
 					continue;
 				}
 
-				DirectXTexContext::PropType val;
+				DirectXTexSubContext::PropType val;
 				bool isEmpty = false;
 
 				switch (value.vt)
 				{
-#define MakeVtBastType(InfoType, WinType)                                                \
+#define CuImg__MakeVtBastType(InfoType, WinType)                                                \
 	{                                                                                    \
-		DirectXTexContext::InfoType v;                                                   \
+		DirectXTexSubContext::InfoType v;                                                   \
 		hr = PropVariantTo##WinType(value, &v);                                          \
 		if (FAILED(hr))                                                                  \
 			throw CuImg_DirectXTexException(u8"[PropVariantTo" #WinType "] ", ErrStr(hr)); \
-		val.emplace<DirectXTexContext::InfoType>(v);                                     \
+		val.emplace<DirectXTexSubContext::InfoType>(v);                                     \
 	}
 
 				case VT_I1:
-					val.emplace<DirectXTexContext::VtI1>(value.cVal);
+					val.emplace<DirectXTexSubContext::VtI1>(value.cVal);
 					break;
 				case VT_UI1:
-					val.emplace<DirectXTexContext::VtUi1>(value.bVal);
+					val.emplace<DirectXTexSubContext::VtUi1>(value.bVal);
 					break;
 
 				case VT_I2:
-					MakeVtBastType(VtI2, Int16);
+					CuImg__MakeVtBastType(VtI2, Int16);
 					break;
 				case VT_UI2:
-					MakeVtBastType(VtUi2, UInt16);
+					CuImg__MakeVtBastType(VtUi2, UInt16);
 					break;
 
 				case VT_I4:
-					MakeVtBastType(VtI4, Int32);
+					CuImg__MakeVtBastType(VtI4, Int32);
 					break;
 				case VT_UI4:
-					MakeVtBastType(VtUi4, UInt32);
+					CuImg__MakeVtBastType(VtUi4, UInt32);
 					break;
 
 				case VT_I8:
-					MakeVtBastType(VtI8, Int64);
+					CuImg__MakeVtBastType(VtI8, Int64);
 					break;
 				case VT_UI8:
-					MakeVtBastType(VtUi8, UInt64);
+					CuImg__MakeVtBastType(VtUi8, UInt64);
 					break;
 
 				case VT_BOOL:
@@ -199,16 +200,16 @@ namespace CuImg::Detail::DxTex
 					hr = PropVariantToBoolean(value, &v);
 					if (FAILED(hr))
 						throw CuImg_DirectXTexException(u8"[PropVariantToBoolean] ", ErrStr(hr));
-					val.emplace<DirectXTexContext::VtBool>(v);
+					val.emplace<DirectXTexSubContext::VtBool>(v);
 				}
 				break;
 
 				case VT_R4:
-					val.emplace<DirectXTexContext::VtR4>(value.fltVal);
+					val.emplace<DirectXTexSubContext::VtR4>(value.fltVal);
 					break;
 
 				case VT_R8:
-					MakeVtBastType(VtR8, Double);
+					CuImg__MakeVtBastType(VtR8, Double);
 					break;
 
 				case VT_LPWSTR:
@@ -218,7 +219,7 @@ namespace CuImg::Detail::DxTex
 					hr = PropVariantGetStringElem(value, 0, &pszValue);
 					if (FAILED(hr))
 						throw CuImg_DirectXTexException(u8"[PropVariantGetStringElem] ", ErrStr(hr));
-					val.emplace<DirectXTexContext::VtWStr>(pszValue);
+					val.emplace<DirectXTexSubContext::VtWStr>(pszValue);
 					CoTaskMemFree(pszValue);
 				}
 				break;
@@ -228,7 +229,7 @@ namespace CuImg::Detail::DxTex
 				case VT_ARRAY | VT_LPWSTR:
 				case VT_ARRAY | VT_BSTR:
 				{
-					DirectXTexContext::VtWStrArray buf;
+					DirectXTexSubContext::VtWStrArray buf;
 					const auto cElem = PropVariantGetElementCount(value);
 					for (UINT iElem = 0; iElem < cElem; ++iElem)
 					{
@@ -240,7 +241,7 @@ namespace CuImg::Detail::DxTex
 						buf.emplace_back(pszValue);
 						CoTaskMemFree(pszValue);
 					}
-					val.emplace<DirectXTexContext::VtWStrArray>(std::move(buf));
+					val.emplace<DirectXTexSubContext::VtWStrArray>(std::move(buf));
 				}
 				break;
 
@@ -252,7 +253,7 @@ namespace CuImg::Detail::DxTex
 					if (FAILED(hr))
 						throw CuImg_DirectXTexException(u8"[PropVariantToFileTime] ", ErrStr(hr));
 
-					val.emplace<DirectXTexContext::VtTime>(std::chrono::file_clock::duration(
+					val.emplace<DirectXTexSubContext::VtTime>(std::chrono::file_clock::duration(
 						static_cast<int64_t>(ftModified.dwHighDateTime) << 32 | ftModified.dwLowDateTime));
 				}
 				break;
@@ -261,31 +262,30 @@ namespace CuImg::Detail::DxTex
 				case VT_VECTOR | VT_UI1:
 				{
 					const auto cElem = PropVariantGetElementCount(value);
-					DirectXTexContext::VtUi1Array buf(cElem);
+					DirectXTexSubContext::VtUi1Array buf(cElem);
 					CuAssert(buf.size() < UINT_MAX);
 					hr = PropVariantToBuffer(value, buf.data(), static_cast<UINT>(buf.size()));
 					if (FAILED(hr))
 						throw CuImg_DirectXTexException(u8"[PropVariantToBuffer] ", ErrStr(hr));
-					val.emplace<DirectXTexContext::VtUi1Array>(std::move(buf));
+					val.emplace<DirectXTexSubContext::VtUi1Array>(std::move(buf));
 				}
 				break;
 				case VT_BLOB:
 				{
-					DirectXTexContext::VtUi1Array buf(value.blob.cbSize);
+					DirectXTexSubContext::VtUi1Array buf(value.blob.cbSize);
 					std::copy_n(value.blob.pBlobData, buf.size(), buf.begin());
-					val.emplace<DirectXTexContext::VtUi1Array>(std::move(buf));
+					val.emplace<DirectXTexSubContext::VtUi1Array>(std::move(buf));
 				}
 				break;
 
 				default:
 					isEmpty = true;
-					OutputDebugString(
+					OutputDebugStringW(
 						std::filesystem::path(CuStr::Combine("ignore PROPVARIANT type: 0x",
 															 CuConv::ToString(value.vt, 16).value()))
-							.native()
+							.wstring()
 							.c_str());
 					break;
-#undef MakeVtBastType
 				}
 
 				if (!isEmpty)
@@ -303,11 +303,9 @@ namespace CuImg::Detail::DxTex
 	}
 #endif
 
-	inline void DirectXTexLoadFile(const std::filesystem::path &path, ImageRGBA_DirectXTex &img)
+	inline void DirectXTexLoadFile(const std::filesystem::path &path, MultiImageRGBA_DirectXTex &imgs)
 	{
-		using CtxType = ImageRGBA_DirectXTex::ContextType;
-		CtxType ctx{};
-		ctx.GetInfo().SkipLoadWicProps = img.GetInfo().SkipLoadWicProps;
+		auto &ctx = imgs.GetContext();
 		const auto skipLoadWicProps = ctx.GetInfo().SkipLoadWicProps;
 
 		DirectX::TexMetadata info{};
@@ -328,7 +326,7 @@ namespace CuImg::Detail::DxTex
 		}
 		else
 		{
-#ifdef CU_IMG_DIRECTXTEX_HAS_WIC
+#ifdef CU_IMG_DIRECTXTEX_USE_WIC
 			std::function<void(IWICMetadataQueryReader *)> mqr = nullptr;
 			if (!skipLoadWicProps)
 			{
@@ -385,17 +383,16 @@ namespace CuImg::Detail::DxTex
 			}
 		}
 
-		ctx.Image = std::move(raw);
-		img.GetContext() = std::move(ctx);
+		ctx.Raw()->Image = std::move(raw);
 	}
 
-#ifdef CU_IMG_DIRECTXTEX_HAS_WIC
+#ifdef CU_IMG_DIRECTXTEX_USE_WIC
 	template <typename T>
 	struct DirectXTexWicWriteVariant
 	{
 	};
 
-#define MakeWicWriteVariantBase(stdType, winType)                                              \
+#define CuImg__MakeWicWriteVariantBase(stdType, winType)                                              \
 	template <>                                                                                \
 	struct DirectXTexWicWriteVariant<stdType>                                                  \
 	{                                                                                          \
@@ -407,7 +404,7 @@ namespace CuImg::Detail::DxTex
 		}                                                                                      \
 	}
 
-#define MakeWicWriteVariantBaseArray(stdType, winType)                                                 \
+#define CuImg__MakeWicWriteVariantBaseArray(stdType, winType)                                                 \
 	template <>                                                                                        \
 	struct DirectXTexWicWriteVariant<stdType>                                                          \
 	{                                                                                                  \
@@ -419,7 +416,7 @@ namespace CuImg::Detail::DxTex
 		}                                                                                              \
 	}
 
-#define MakeWicWriteVariantEnumUi1(enumType)                         \
+#define CuImg__MakeWicWriteVariantEnumUi1(enumType)                         \
 	template <>                                                      \
 	struct DirectXTexWicWriteVariant<enumType>                       \
 	{                                                                \
@@ -429,7 +426,7 @@ namespace CuImg::Detail::DxTex
 		}                                                            \
 	}
 
-#define MakeWicWriteVariantOptional(stdType)                             \
+#define CuImg__MakeWicWriteVariantOptional(stdType)                             \
 	template <>                                                          \
 	struct DirectXTexWicWriteVariant<std::optional<stdType>>             \
 	{                                                                    \
@@ -442,7 +439,7 @@ namespace CuImg::Detail::DxTex
 		}                                                                \
 	}
 
-#define MakeWicWriteVariantRaw(stdType, varType, varMember)     \
+#define CuImg__MakeWicWriteVariantRaw(stdType, varType, varMember)     \
 	template <>                                                 \
 	struct DirectXTexWicWriteVariant<stdType>                   \
 	{                                                           \
@@ -453,32 +450,32 @@ namespace CuImg::Detail::DxTex
 		}                                                       \
 	}
 
-	MakeWicWriteVariantRaw(std::int8_t, VT_I1, cVal);
+	CuImg__MakeWicWriteVariantRaw(std::int8_t, VT_I1, cVal);
 
-	MakeWicWriteVariantRaw(std::uint8_t, VT_UI1, bVal);
+	CuImg__MakeWicWriteVariantRaw(std::uint8_t, VT_UI1, bVal);
 
-	MakeWicWriteVariantBase(std::int16_t, Int16);
+	CuImg__MakeWicWriteVariantBase(std::int16_t, Int16);
 
-	MakeWicWriteVariantBase(std::uint16_t, UInt16);
+	CuImg__MakeWicWriteVariantBase(std::uint16_t, UInt16);
 
-	MakeWicWriteVariantBase(std::int32_t, Int32);
+	CuImg__MakeWicWriteVariantBase(std::int32_t, Int32);
 
-	MakeWicWriteVariantBase(std::uint32_t, UInt32);
+	CuImg__MakeWicWriteVariantBase(std::uint32_t, UInt32);
 
-	MakeWicWriteVariantBase(std::int64_t, Int64);
+	CuImg__MakeWicWriteVariantBase(std::int64_t, Int64);
 
-	MakeWicWriteVariantBase(std::uint64_t, UInt64);
+	CuImg__MakeWicWriteVariantBase(std::uint64_t, UInt64);
 
-	MakeWicWriteVariantRaw(float, VT_R4, fltVal);
+	CuImg__MakeWicWriteVariantRaw(float, VT_R4, fltVal);
 
-	MakeWicWriteVariantBase(double, Double);
+	CuImg__MakeWicWriteVariantBase(double, Double);
 
-	MakeWicWriteVariantBaseArray(DirectXTexContext::VtUi1Array, Buffer);
+	CuImg__MakeWicWriteVariantBaseArray(DirectXTexSubContext::VtUi1Array, Buffer);
 
 	template <>
-	struct DirectXTexWicWriteVariant<DirectXTexContext::VtWStr>
+	struct DirectXTexWicWriteVariant<DirectXTexSubContext::VtWStr>
 	{
-		void operator()(VARIANT &var, const DirectXTexContext::VtWStr &val) const
+		void operator()(VARIANT &var, const DirectXTexSubContext::VtWStr &val) const
 		{
 			if (const auto hr = InitVariantFromString(val.c_str(), &var); FAILED(hr))
 				throw CuImg_DirectXTexException(u8"[InitVariantFromString] ", ErrStr(hr));
@@ -486,9 +483,9 @@ namespace CuImg::Detail::DxTex
 	};
 
 	template <>
-	struct DirectXTexWicWriteVariant<DirectXTexContext::VtWStrArray>
+	struct DirectXTexWicWriteVariant<DirectXTexSubContext::VtWStrArray>
 	{
-		void operator()(VARIANT &var, const DirectXTexContext::VtWStrArray &val) const
+		void operator()(VARIANT &var, const DirectXTexSubContext::VtWStrArray &val) const
 		{
 			std::vector<const wchar_t *> data{};
 			for (const auto &str : val)
@@ -500,12 +497,12 @@ namespace CuImg::Detail::DxTex
 		}
 	};
 
-	MakeWicWriteVariantBase(bool, Boolean);
+	CuImg__MakeWicWriteVariantBase(bool, Boolean);
 
 	template <>
-	struct DirectXTexWicWriteVariant<DirectXTexContext::VtTime>
+	struct DirectXTexWicWriteVariant<DirectXTexSubContext::VtTime>
 	{
-		void operator()(VARIANT &var, const DirectXTexContext::VtTime &val) const
+		void operator()(VARIANT &var, const DirectXTexSubContext::VtTime &val) const
 		{
 			const auto ts = val.time_since_epoch().count();
 			const FILETIME ft{static_cast<DWORD>(ts & 0xffffffff), static_cast<DWORD>(ts >> 32)};
@@ -525,26 +522,21 @@ namespace CuImg::Detail::DxTex
 		}
 	};
 
-	MakeWicWriteVariantOptional(std::uint8_t);
+	CuImg__MakeWicWriteVariantOptional(std::uint8_t);
 
-	MakeWicWriteVariantOptional(std::uint16_t);
+	CuImg__MakeWicWriteVariantOptional(std::uint16_t);
 
 	using DxTexUInt32Array = std::array<std::uint32_t, 64>;
-	MakeWicWriteVariantOptional(DxTexUInt32Array);
+	CuImg__MakeWicWriteVariantOptional(DxTexUInt32Array);
 
-	MakeWicWriteVariantEnumUi1(WICBitmapTransformOptions);
+	CuImg__MakeWicWriteVariantEnumUi1(WICBitmapTransformOptions);
 
-	MakeWicWriteVariantEnumUi1(WICJpegYCrCbSubsamplingOption);
+	CuImg__MakeWicWriteVariantEnumUi1(WICJpegYCrCbSubsamplingOption);
 
-	MakeWicWriteVariantEnumUi1(WICPngFilterOption);
+	CuImg__MakeWicWriteVariantEnumUi1(WICPngFilterOption);
 
-	MakeWicWriteVariantEnumUi1(WICTiffCompressionOption);
+	CuImg__MakeWicWriteVariantEnumUi1(WICTiffCompressionOption);
 
-#undef MakeWicWriteVariantBase
-#undef MakeWicWriteVariantBaseArray
-#undef MakeWicWriteVariantEnumUi1
-#undef MakeWicWriteVariantOptional
-#undef MakeWicWriteVariantRaw
 
 	template <typename T>
 	void DirectXTexWicWriteProp(IPropertyBag2 *pb, std::wstring key, const T &val)
@@ -600,106 +592,106 @@ namespace CuImg::Detail::DxTex
 		return v;
 	}
 
-	inline void DirectXTexWicSaveParam(IPropertyBag2 *pb, const DirectXTexContext::SaveParam &params,
+	inline void DirectXTexWicSaveParam(IPropertyBag2 *pb, const DirectXTexSubContext::SaveParam &params,
 									   const WicParam codec)
 	{
-#define MakeWriteProp(codec, prop) DirectXTexWicWriteProp(pb, L"" #prop, params.codec.prop)
-#define RangeAssert(codec, prop, beg, end)                                                                                           \
+#define CuImg__MakeWriteProp(codec, prop) DirectXTexWicWriteProp(pb, L"" #prop, params.codec.prop)
+#define CuImg__RangeAssert(codec, prop, beg, end)                                                                                           \
 	{                                                                                                                                \
 		if (const auto rv = params.codec.prop; DirectXTexRangeAssertContinueQ(rv))                                                   \
 		{                                                                                                                            \
 			if (const auto v = DirectXTexRangeAssertValues(rv); v < (beg) || v > (end))                                              \
-				throw CuImg_DirectXTexException(u8"RangeAssert: " #beg " <= " #codec "." #prop "(", CuStr::ToU8String(v), u8") <= " #end); \
+				throw CuImg_DirectXTexException(u8"CuImg__RangeAssert: " #beg " <= " #codec "." #prop "(", CuStr::ToU8String(v), u8") <= " #end); \
 		}                                                                                                                            \
 	}
 
 		switch (codec)
 		{
 		case WicParam::BMP:
-			MakeWriteProp(BMP, EnableV5Header32bppBGRA);
+			CuImg__MakeWriteProp(BMP, EnableV5Header32bppBGRA);
 			break;
 
 		case WicParam::HDPhoto:
-			RangeAssert(HDPhoto, ImageQuality, 0.f, 1.f);
-			RangeAssert(HDPhoto, Quality, 1, 255);
-			RangeAssert(HDPhoto, Overlap, 0, 2);
-			RangeAssert(HDPhoto, Subsampling, 0, 3);
-			RangeAssert(HDPhoto, HorizontalTileSlices, 0, 4095);
-			RangeAssert(HDPhoto, VerticalTileSlices, 0, 4095);
-			RangeAssert(HDPhoto, AlphaQuality, 1, 255);
-			RangeAssert(HDPhoto, ImageDataDiscard, 0, 3);
-			RangeAssert(HDPhoto, AlphaDataDiscard, 0, 4);
+			CuImg__RangeAssert(HDPhoto, ImageQuality, 0.f, 1.f);
+			CuImg__RangeAssert(HDPhoto, Quality, 1, 255);
+			CuImg__RangeAssert(HDPhoto, Overlap, 0, 2);
+			CuImg__RangeAssert(HDPhoto, Subsampling, 0, 3);
+			CuImg__RangeAssert(HDPhoto, HorizontalTileSlices, 0, 4095);
+			CuImg__RangeAssert(HDPhoto, VerticalTileSlices, 0, 4095);
+			CuImg__RangeAssert(HDPhoto, AlphaQuality, 1, 255);
+			CuImg__RangeAssert(HDPhoto, ImageDataDiscard, 0, 3);
+			CuImg__RangeAssert(HDPhoto, AlphaDataDiscard, 0, 4);
 
-			MakeWriteProp(HDPhoto, ImageQuality);
-			MakeWriteProp(HDPhoto, Lossless);
-			MakeWriteProp(HDPhoto, BitmapTransform);
-			MakeWriteProp(HDPhoto, UseCodecOptions);
-			MakeWriteProp(HDPhoto, Quality);
-			MakeWriteProp(HDPhoto, Overlap);
-			MakeWriteProp(HDPhoto, Subsampling);
-			MakeWriteProp(HDPhoto, HorizontalTileSlices);
-			MakeWriteProp(HDPhoto, VerticalTileSlices);
-			MakeWriteProp(HDPhoto, FrequencyOrder);
-			MakeWriteProp(HDPhoto, InterleavedAlpha);
-			MakeWriteProp(HDPhoto, AlphaQuality);
-			MakeWriteProp(HDPhoto, CompressedDomainTranscode);
-			MakeWriteProp(HDPhoto, ImageDataDiscard);
-			MakeWriteProp(HDPhoto, AlphaDataDiscard);
-			MakeWriteProp(HDPhoto, IgnoreOverlap);
+			CuImg__MakeWriteProp(HDPhoto, ImageQuality);
+			CuImg__MakeWriteProp(HDPhoto, Lossless);
+			CuImg__MakeWriteProp(HDPhoto, BitmapTransform);
+			CuImg__MakeWriteProp(HDPhoto, UseCodecOptions);
+			CuImg__MakeWriteProp(HDPhoto, Quality);
+			CuImg__MakeWriteProp(HDPhoto, Overlap);
+			CuImg__MakeWriteProp(HDPhoto, Subsampling);
+			CuImg__MakeWriteProp(HDPhoto, HorizontalTileSlices);
+			CuImg__MakeWriteProp(HDPhoto, VerticalTileSlices);
+			CuImg__MakeWriteProp(HDPhoto, FrequencyOrder);
+			CuImg__MakeWriteProp(HDPhoto, InterleavedAlpha);
+			CuImg__MakeWriteProp(HDPhoto, AlphaQuality);
+			CuImg__MakeWriteProp(HDPhoto, CompressedDomainTranscode);
+			CuImg__MakeWriteProp(HDPhoto, ImageDataDiscard);
+			CuImg__MakeWriteProp(HDPhoto, AlphaDataDiscard);
+			CuImg__MakeWriteProp(HDPhoto, IgnoreOverlap);
 			break;
 
 		case WicParam::JPEG:
-			RangeAssert(JPEG, ImageQuality, 0.f, 1.f);
+			CuImg__RangeAssert(JPEG, ImageQuality, 0.f, 1.f);
 
-			MakeWriteProp(JPEG, ImageQuality);
-			MakeWriteProp(JPEG, BitmapTransform);
-			MakeWriteProp(JPEG, Luminance);
-			MakeWriteProp(JPEG, Chrominance);
-			MakeWriteProp(JPEG, JpegYCrCbSubsampling);
-			MakeWriteProp(JPEG, SuppressApp0);
+			CuImg__MakeWriteProp(JPEG, ImageQuality);
+			CuImg__MakeWriteProp(JPEG, BitmapTransform);
+			CuImg__MakeWriteProp(JPEG, Luminance);
+			CuImg__MakeWriteProp(JPEG, Chrominance);
+			CuImg__MakeWriteProp(JPEG, JpegYCrCbSubsampling);
+			CuImg__MakeWriteProp(JPEG, SuppressApp0);
 			break;
 
 		case WicParam::JPEGXR:
-			RangeAssert(JPEGXR, AlphaDataDiscard, 0, 4);
-			RangeAssert(JPEGXR, AlphaQuality, 1, 255);
-			RangeAssert(JPEGXR, HorizontalTileSlices, 0, 4095);
-			RangeAssert(JPEGXR, ImageDataDiscard, 0, 3);
-			RangeAssert(JPEGXR, ImageQuality, 0.f, 1.f);
-			RangeAssert(JPEGXR, Overlap, 0, 4);
-			RangeAssert(JPEGXR, Quality, 1, 255);
-			RangeAssert(JPEGXR, Subsampling, 0, 3);
-			RangeAssert(JPEGXR, VerticalTileSlices, 0, 4095);
+			CuImg__RangeAssert(JPEGXR, AlphaDataDiscard, 0, 4);
+			CuImg__RangeAssert(JPEGXR, AlphaQuality, 1, 255);
+			CuImg__RangeAssert(JPEGXR, HorizontalTileSlices, 0, 4095);
+			CuImg__RangeAssert(JPEGXR, ImageDataDiscard, 0, 3);
+			CuImg__RangeAssert(JPEGXR, ImageQuality, 0.f, 1.f);
+			CuImg__RangeAssert(JPEGXR, Overlap, 0, 4);
+			CuImg__RangeAssert(JPEGXR, Quality, 1, 255);
+			CuImg__RangeAssert(JPEGXR, Subsampling, 0, 3);
+			CuImg__RangeAssert(JPEGXR, VerticalTileSlices, 0, 4095);
 
-			MakeWriteProp(JPEGXR, AlphaDataDiscard);
-			MakeWriteProp(JPEGXR, AlphaQuality);
-			MakeWriteProp(JPEGXR, BitmapTransform);
-			MakeWriteProp(JPEGXR, CompressedDomainTranscode);
-			MakeWriteProp(JPEGXR, FrequencyOrder);
-			MakeWriteProp(JPEGXR, HorizontalTileSlices);
-			MakeWriteProp(JPEGXR, IgnoreOverlap);
-			MakeWriteProp(JPEGXR, ImageDataDiscard);
-			MakeWriteProp(JPEGXR, ImageQuality);
-			MakeWriteProp(JPEGXR, InterleavedAlpha);
-			MakeWriteProp(JPEGXR, Lossless);
-			MakeWriteProp(JPEGXR, Overlap);
-			MakeWriteProp(JPEGXR, ProgressiveMode);
-			MakeWriteProp(JPEGXR, Quality);
-			MakeWriteProp(JPEGXR, StreamOnly);
-			MakeWriteProp(JPEGXR, Subsampling);
-			MakeWriteProp(JPEGXR, UseCodecOptions);
-			MakeWriteProp(JPEGXR, VerticalTileSlices);
+			CuImg__MakeWriteProp(JPEGXR, AlphaDataDiscard);
+			CuImg__MakeWriteProp(JPEGXR, AlphaQuality);
+			CuImg__MakeWriteProp(JPEGXR, BitmapTransform);
+			CuImg__MakeWriteProp(JPEGXR, CompressedDomainTranscode);
+			CuImg__MakeWriteProp(JPEGXR, FrequencyOrder);
+			CuImg__MakeWriteProp(JPEGXR, HorizontalTileSlices);
+			CuImg__MakeWriteProp(JPEGXR, IgnoreOverlap);
+			CuImg__MakeWriteProp(JPEGXR, ImageDataDiscard);
+			CuImg__MakeWriteProp(JPEGXR, ImageQuality);
+			CuImg__MakeWriteProp(JPEGXR, InterleavedAlpha);
+			CuImg__MakeWriteProp(JPEGXR, Lossless);
+			CuImg__MakeWriteProp(JPEGXR, Overlap);
+			CuImg__MakeWriteProp(JPEGXR, ProgressiveMode);
+			CuImg__MakeWriteProp(JPEGXR, Quality);
+			CuImg__MakeWriteProp(JPEGXR, StreamOnly);
+			CuImg__MakeWriteProp(JPEGXR, Subsampling);
+			CuImg__MakeWriteProp(JPEGXR, UseCodecOptions);
+			CuImg__MakeWriteProp(JPEGXR, VerticalTileSlices);
 			break;
 
 		case WicParam::PNG:
-			MakeWriteProp(PNG, InterlaceOption);
-			MakeWriteProp(PNG, FilterOption);
+			CuImg__MakeWriteProp(PNG, InterlaceOption);
+			CuImg__MakeWriteProp(PNG, FilterOption);
 			break;
 
 		case WicParam::TIFF:
-			RangeAssert(TIFF, CompressionQuality, 0.f, 1.f);
+			CuImg__RangeAssert(TIFF, CompressionQuality, 0.f, 1.f);
 
-			MakeWriteProp(TIFF, CompressionQuality);
-			MakeWriteProp(TIFF, TiffCompressionMethod);
+			CuImg__MakeWriteProp(TIFF, CompressionQuality);
+			CuImg__MakeWriteProp(TIFF, TiffCompressionMethod);
 			break;
 
 		default:
@@ -713,53 +705,49 @@ namespace CuImg::Detail::DxTex
 												val); },
 					   pair.second);
 		}
-#undef MakeWriteProp
-#undef RangeAssert
 	}
 #endif
 
-	inline void DirectXTexSaveFile(const std::filesystem::path &path, const ImageRGBA_DirectXTex &img)
+	inline void DirectXTexSaveFile(const std::filesystem::path &path, const MultiImageRGBA_DirectXTex &imgs)
 	{
-		const auto ext = CuStr::ToLower(path.extension().native());
-		const DirectX::Image out{
-			img.Width(),
-			img.Height(),
-			DXGI_FORMAT_R8G8B8A8_UNORM,
-			img.Linesize(),
-			img.Linesize() * img.Height(),
-			const_cast<uint8_t *>(img.Data())};
+		if (imgs.Empty())
+			throw CuImg_DirectXTexException(u8"DirectXTexSaveFile: empty image");
+
+		const auto ext = CuStr::ToLower(path.extension().string());
+		const auto &param = imgs.GetContext().GetParam();
+		const auto *src = imgs.Raw()->Image.GetImages();
 
 		DirectX::ScratchImage premulted{};
 		DirectX::ScratchImage compressed{};
 		DirectX::ScratchImage conved{};
 
-		auto const *ptr = &out;
+		auto const *ptr = src;
 
-		if (img.GetParam().TexAlphaModePremultiplied)
+		if (param.TexAlphaModePremultiplied)
 		{
 			DirectX::PremultiplyAlpha(*ptr, DirectX::TEX_PMALPHA_DEFAULT, premulted);
 			ptr = premulted.GetImages();
 		}
 
-		if (DirectX::IsCompressed(img.GetParam().DestFmt))
+		if (DirectX::IsCompressed(param.DestFmt))
 		{
-#ifdef CU_IMG_DIRECTXTEX_HAS_WIC
-			if (img.GetParam().CompressDevice)
+#ifdef CU_IMG_DIRECTXTEX_USE_WIC
+			if (param.CompressDevice)
 			{
-				Api::Compress(img.GetParam().CompressDevice, *ptr, img.GetParam().DestFmt,
+				Api::Compress(param.CompressDevice, *ptr, param.DestFmt,
 							  DirectX::TEX_COMPRESS_DEFAULT, 1.0f, compressed);
 			}
 			else
 #endif
 			{
-				Api::Compress(*ptr, img.GetParam().DestFmt, DirectX::TEX_COMPRESS_DEFAULT, 1.0f, compressed);
+				Api::Compress(*ptr, param.DestFmt, DirectX::TEX_COMPRESS_DEFAULT, 1.0f, compressed);
 			}
 			ptr = compressed.GetImages();
 		}
 
-		if (img.GetParam().DestFmt != ptr->format)
+		if (param.DestFmt != ptr->format)
 		{
-			Api::Convert(*ptr, img.GetParam().DestFmt, DirectX::TEX_FILTER_DEFAULT, DirectX::TEX_THRESHOLD_DEFAULT,
+			Api::Convert(*ptr, param.DestFmt, DirectX::TEX_FILTER_DEFAULT, DirectX::TEX_THRESHOLD_DEFAULT,
 						 conved);
 			ptr = conved.GetImages();
 		}
@@ -778,28 +766,28 @@ namespace CuImg::Detail::DxTex
 		}
 		else
 		{
-#ifdef CU_IMG_DIRECTXTEX_HAS_WIC
+#ifdef CU_IMG_DIRECTXTEX_USE_WIC
 			const GUID *codec;
-			auto param = WicParam::Other;
+			auto wicParam = WicParam::Other;
 
 			if (IsBMP(ext))
 			{
-				param = WicParam::BMP;
+				wicParam = WicParam::BMP;
 				codec = &GetWICCodec(DirectX::WIC_CODEC_BMP);
 			}
 			else if (IsJPEG(ext))
 			{
-				param = WicParam::JPEG;
+				wicParam = WicParam::JPEG;
 				codec = &GetWICCodec(DirectX::WIC_CODEC_JPEG);
 			}
 			else if (IsPNG(ext))
 			{
-				param = WicParam::PNG;
+				wicParam = WicParam::PNG;
 				codec = &GetWICCodec(DirectX::WIC_CODEC_PNG);
 			}
 			else if (IsTIFF(ext))
 			{
-				param = WicParam::TIFF;
+				wicParam = WicParam::TIFF;
 				codec = &GetWICCodec(DirectX::WIC_CODEC_TIFF);
 			}
 			else if (IsGIF(ext))
@@ -808,12 +796,12 @@ namespace CuImg::Detail::DxTex
 			}
 			else if (IsWMP(ext))
 			{
-				param = WicParam::HDPhoto;
+				wicParam = WicParam::HDPhoto;
 				codec = &GetWICCodec(DirectX::WIC_CODEC_WMP);
 			}
 			else if (IsJPEG_XR(ext))
 			{
-				param = WicParam::JPEGXR;
+				wicParam = WicParam::JPEGXR;
 				codec = &GetWICCodec(DirectX::WIC_CODEC_WMP);
 			}
 			else if (IsICO(ext))
@@ -838,12 +826,12 @@ namespace CuImg::Detail::DxTex
 			}
 			else
 			{
-				codec = &GUID_ContainerFormatRaw;
+				throw Exception(u8"Unsupported Image Format");
 			}
-			Api::SaveToWICFile(*ptr, DirectX::WIC_FLAGS_NONE, *codec, path.wstring().c_str(), img.GetParam().WicFmt,
+			Api::SaveToWICFile(*ptr, DirectX::WIC_FLAGS_NONE, *codec, path.wstring().c_str(), param.WicFmt,
 							   [&](IPropertyBag2 *pb)
 							   {
-								   DirectXTexWicSaveParam(pb, img.GetParam(), param);
+								   DirectXTexWicSaveParam(pb, param, wicParam);
 							   });
 #else
             throw Exception(u8"Unsupported Image Format");

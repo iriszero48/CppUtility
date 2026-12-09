@@ -1,6 +1,12 @@
 #pragma once
 
+/**
+ * @file Base85.hpp
+ * @brief Base85 编解码。
+ */
+
 #include "IEncoding.hpp"
+#include "Exception.hpp"
 
 #include <array>
 

@@ -1,5 +1,10 @@
 #pragma once
 
+/**
+ * @file IEncoding.hpp
+ * @brief 编码接口（Base64/Ascii85 等）。
+ */
+
 #include <string>
 #include <vector>
 

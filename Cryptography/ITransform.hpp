@@ -1,5 +1,12 @@
 #pragma once
 
+/**
+ * @file ITransform.hpp
+ * @brief 变换接口。
+ */
+
+#include "Exception.hpp"
+
 namespace CuCrypto
 {
 	template <typename T, std::size_t InputBlockSize_, std::size_t OutputBlockSize_, bool CanReuseTransform_, bool CanTransformMultipleBlocks_>

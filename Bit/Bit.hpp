@@ -1,5 +1,11 @@
 #pragma once
 
+/**
+ * @file Bit.hpp
+ * @brief 字节序与位操作辅助（命名空间 @c CuBit ）。
+ * @note 优先使用 @c std::endian （@c __cpp_lib_endian ）；否则按平台回退。
+ */
+
 #include <cstdint>
 #include <type_traits>
 #include <climits>
@@ -18,7 +24,7 @@ namespace CuBit
 		Little = static_cast<std::underlying_type_t<std::endian>>(std::endian::little),
 		Big = static_cast<std::underlying_type_t<std::endian>>(std::endian::big),
 		Native = static_cast<std::underlying_type_t<std::endian>>(std::endian::native)
-#elif CuUtil_Platform_Windows
+#elif CU_UTIL_PLATFORM_WINDOWS
 		Little = 0,
 		Big = 1,
 		Native = Little
@@ -74,7 +80,7 @@ namespace CuBit
 	{
 		using IntT = typename Detail::IntType<sizeof(T)>::Value;
 		const auto uv = *reinterpret_cast<IntT *>(&value);
-		const auto ret = EndianSwap(uv);
+		const auto ret = ByteSwap(uv);
 		return *reinterpret_cast<const T *>(&ret);
 	}
 }

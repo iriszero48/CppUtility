@@ -1,25 +1,48 @@
 #pragma once
-// CU_IMG_DIRECTXTEX_DISBALE_WIC
+
+/**
+ * @file Context_DirectXTex.hpp
+ * @brief DirectXTex 多图/子图上下文。
+ *
+ * @par 启用宏
+ * - @c CU_IMG_HAS_DIRECTXTEX
+ * - Windows 下默认定义 @c CU_IMG_DIRECTXTEX_USE_WIC ；可用 @c CU_IMG_DIRECTXTEX_DISABLE_WIC 关闭 WIC。
+ *
+ * @note 依赖 DirectXTex 头/库；WIC 路径还需 Windows 编解码组件。
+ */
+
+// CU_IMG_DIRECTXTEX_DISABLE_WIC
 
 #ifdef CU_IMG_HAS_DIRECTXTEX
 
 #include "IContext.hpp"
 #include "Exception.hpp"
 
-#include <string_view>
 #include <chrono>
-#include <variant>
+#include <cstring>
 #include <set>
+#include <string_view>
+#include <variant>
 
-#ifdef CuUtil_Platform_Windows
-#define CU_IMG_DIRECTXTEX_HAS_WIC
+#ifdef CU_UTIL_PLATFORM_WINDOWS
+#define CU_IMG_DIRECTXTEX_USE_WIC
 #endif
 
-#ifdef CU_IMG_DIRECTXTEX_DISBALE_WIC
-#undef CU_IMG_DIRECTXTEX_HAS_WIC
+#ifdef CU_IMG_DIRECTXTEX_DISABLE_WIC
+#undef CU_IMG_DIRECTXTEX_USE_WIC
 #endif
 
-#ifdef CU_IMG_DIRECTXTEX_HAS_WIC
+#ifdef CU_IMG_DIRECTXTEX_USE_WIC
+
+#ifdef CU_UTIL_PLATFORM_WINDOWS
+#ifndef WIN32_LEAN_AND_MEAN
+#define WIN32_LEAN_AND_MEAN
+#endif
+#ifndef NOMINMAX
+#define NOMINMAX
+#endif
+#include <winsock2.h>
+#endif
 #include <wincodec.h>
 #endif
 
@@ -131,17 +154,18 @@ namespace CuImg
 
 	    inline std::u8string ErrStr(const HRESULT hr)
 	    {
-#ifdef CU_IMG_DIRECTXTEX_HAS_WIC
+#ifdef CU_IMG_DIRECTXTEX_USE_WIC
 		    std::wstring err = CuStr::CombineW("Error 0x", std::hex, static_cast<uint32_t>(hr), ": ");
 
-		    LPTSTR errorText = nullptr;
+		    // Always use the wide API: err is wstring, and Qt/wx may or may not define UNICODE.
+		    LPWSTR errorText = nullptr;
 
-		    FormatMessage(
+		    FormatMessageW(
 			    FORMAT_MESSAGE_FROM_SYSTEM | FORMAT_MESSAGE_ALLOCATE_BUFFER | FORMAT_MESSAGE_IGNORE_INSERTS,
 			    nullptr,
 			    hr,
 			    CuUtil::ToUnderlying(DirectXTexConfig.LangId),
-			    reinterpret_cast<LPTSTR>(&errorText),
+			    reinterpret_cast<LPWSTR>(&errorText),
 			    0,
 			    nullptr);
 
@@ -186,7 +210,7 @@ namespace CuImg
     if (const auto hr = expr; FAILED(hr))       \
     throw CuImg_DirectXTexException(std::u8string_view(GetFunctionName(CuUtil::String::ToBuffer(#expr)).data()), u8": ", ErrStr(hr))
 
-#ifdef CU_IMG_DIRECTXTEX_HAS_WIC
+#ifdef CU_IMG_DIRECTXTEX_USE_WIC
             inline void CoInitializeEx(LPVOID pvReserved, DWORD dwCoInit)
             {
                 CuImg__DxTex_WIN_API(::CoInitializeEx(pvReserved, dwCoInit));
@@ -196,183 +220,317 @@ namespace CuImg
 
         [[maybe_unused]] static bool Init = []()
         {
-#ifdef CU_IMG_DIRECTXTEX_HAS_WIC
+#ifdef CU_IMG_DIRECTXTEX_USE_WIC
             Api::CoInitializeEx(nullptr, COINIT_MULTITHREADED);
 #endif
             return true;
         }();
     }
-
-    struct DirectXTexContext : IImageContext<DirectXTexContext, CuRGBA>
-    {
-        // PROPVARIANT Type
-        using VtI1 = std::int8_t;                           // VT_I1
-        using VtUi1 = std::uint8_t;                         // VT_UI1
-        using VtI2 = std::int16_t;                          // VT_I2
-        using VtUi2 = std::uint16_t;                        // VT_UI2
-        using VtI4 = std::int32_t;                          // VT_I4
-        using VtUi4 = std::uint32_t;                        // VT_UI4
-        using VtI8 = std::int64_t;                          // VT_I8
-        using VtUi8 = std::uint64_t;                        // VT_UI8
-        using VtR4 = float;                                 // VT_R4
-        using VtR8 = double;                                // VT_R8
-        using VtUi1Array = std::vector<VtUi1>;              // VT_ARRAY | VT_UI1
-        using VtWStr = std::wstring;                        // VT_BSTR, VT_LPWSTR
-        using VtWStrArray = std::vector<VtWStr>;            // VT_ARRAY | VT_BSTR
-        using VtBool = bool;                                // VT_BOOL
-        using VtTime = std::chrono::file_clock::time_point; // VT_DATE, VT_FILETIME
-
-        using PhotoProp = Detail::DxTex::WicPhotoProp;
-        using PropType = std::variant<
-            VtI1, VtUi1, VtI2, VtUi2, VtI4, VtUi4, VtI8, VtUi8, VtR4, VtR8, VtUi1Array, VtWStr, VtWStrArray, VtBool, VtTime>;
-
-        struct LoadInfo
-        {
-            // [in]
-            bool SkipLoadWicProps = false;
-
-            // [out]
-            DXGI_FORMAT SrcFmt = DXGI_FORMAT_R8G8B8A8_UNORM;
-            // [out]
-            std::unordered_map<PhotoProp, PropType> WicProps{};
-        } Info{};
-
-        struct SaveParam
-        {
-            // DDS
-            DXGI_FORMAT DestFmt = DXGI_FORMAT_R8G8B8A8_UNORM;
-            bool TexAlphaModePremultiplied = false;
-#ifdef CU_IMG_DIRECTXTEX_HAS_WIC
-            ID3D11Device *CompressDevice = nullptr;
-#endif
-
-            // WIC
-            GUID *WicFmt = nullptr;
-
-#ifdef CU_IMG_DIRECTXTEX_HAS_WIC
-            struct WicJPEG
-            {
-                // 0-1.0
-                float ImageQuality = 0.9f;
-                WICBitmapTransformOptions BitmapTransform = WICBitmapTransformRotate0;
-                // 64 Entries (DCT)
-                std::optional<std::array<std::uint32_t, 64>> Luminance{};
-                // 64 Entries (DCT)
-                std::optional<std::array<std::uint32_t, 64>> Chrominance{};
-                WICJpegYCrCbSubsamplingOption JpegYCrCbSubsampling = WICJpegYCrCbSubsampling420;
-                bool SuppressApp0 = false;
-            } JPEG{};
-
-            struct WicJPEGXR
-            {
-                std::optional<std::uint8_t> AlphaDataDiscard{};
-                // 1-255
-                std::uint8_t AlphaQuality = 1;
-                WICBitmapTransformOptions BitmapTransform = WICBitmapTransformRotate0;
-                bool CompressedDomainTranscode = true;
-                bool FrequencyOrder = true;
-                // 0 - 4095, Default Value: (image width - 1) >> 8
-                std::optional<std::uint16_t> HorizontalTileSlices{};
-                bool IgnoreOverlap = false;
-                // 0-3
-                std::uint8_t ImageDataDiscard = 0;
-                // 0-1.0
-                float ImageQuality = 0.9f;
-                bool InterleavedAlpha = false;
-                bool Lossless = false;
-                // 0-4
-                std::uint8_t Overlap = 1;
-                bool ProgressiveMode = false;
-                // 1-255
-                std::uint8_t Quality = 1;
-                bool StreamOnly = false;
-                // 0 - 3, Default Value: 3 if ImageQuality > 0.8; otherwise 1;
-                std::optional<std::uint8_t> Subsampling{};
-                bool UseCodecOptions = false;
-                // 0 - 4095, Default Value: (image height - 1) >> 8
-                std::optional<std::uint16_t> VerticalTileSlices{};
-            } JPEGXR{};
-
-            struct WicHDPhoto
-            {
-                // 0-1.0
-                float ImageQuality = 0.9f;
-                bool Lossless = false;
-                WICBitmapTransformOptions BitmapTransform = WICBitmapTransformRotate0;
-                bool UseCodecOptions = false;
-                // 1-255
-                std::uint8_t Quality = 10;
-                // 0-2
-                std::uint8_t Overlap = 1;
-                // 0 - 3, Default Value: 3 if ImageQuality > 0.8; otherwise 1;
-                std::optional<std::uint8_t> Subsampling{};
-                // 0 - 4095, Default Value: (image width - 1) >> 8
-                std::optional<std::uint16_t> HorizontalTileSlices{};
-                // 0 - 4095, Default Value: (image height - 1) >> 8
-                std::optional<std::uint16_t> VerticalTileSlices{};
-                bool FrequencyOrder = true;
-                bool InterleavedAlpha = false;
-                // 1-255
-                std::uint8_t AlphaQuality = 1;
-                bool CompressedDomainTranscode = true;
-                // 0-3
-                std::uint8_t ImageDataDiscard = 0;
-                std::optional<std::uint8_t> AlphaDataDiscard{};
-                bool IgnoreOverlap = false;
-            } HDPhoto{};
-
-            struct WicTIFF
-            {
-                // 0 - 1.0
-                float CompressionQuality = 0.0;
-                WICTiffCompressionOption TiffCompressionMethod = WICTiffCompressionDontCare;
-            } TIFF{};
-
-            struct WicPNG
-            {
-                bool InterlaceOption = false;
-                WICPngFilterOption FilterOption = WICPngFilterUnspecified;
-            } PNG{};
-
-            struct WicBMP
-            {
-                // On/Off
-                bool EnableV5Header32bppBGRA = false;
-            } BMP{};
-#endif
-
-            std::unordered_map<PhotoProp, PropType> WicProps{};
-        } Param{};
-
-        DirectX::ScratchImage Image{};
-
-        void Create(const size_t width, const size_t height)
-        {
-            if (const auto hr = Image.Initialize2D(DXGI_FORMAT_R8G8B8A8_UNORM, width, height, 1, 1); FAILED(hr))
-                throw CuImg_DirectXTexException(u8"[ScratchImage::Initialize2D] ", Detail::DxTex::ErrStr(hr));
-        }
-
-        [[nodiscard]] const uint8_t *Data() const { return GetImage()->pixels; }
-        [[nodiscard]] uint8_t *Data() { return Image.GetPixels(); }
-        [[nodiscard]] size_t Width() const { return GetImage() ? GetImage()->width : 0; }
-        [[nodiscard]] size_t Height() const { return GetImage() ? GetImage()->height : 0; }
-        [[nodiscard]] size_t Size() const { return Linesize() * Height(); }
-        [[nodiscard]] size_t Count() const { return Width() * Height(); }
-        [[nodiscard]] size_t Linesize() const { return GetImage() ? GetImage()->rowPitch : 0; }
-        [[nodiscard]] size_t Empty() const { return Image.GetImageCount() == 0; }
-
-        [[nodiscard]] const DirectX::ScratchImage &Raw() const { return Image; }
-        [[nodiscard]] DirectX::ScratchImage &Raw() { return Image; }
-
-        [[nodiscard]] const LoadInfo &GetInfo() const { return Info; }
-        [[nodiscard]] LoadInfo &GetInfo() { return Info; }
-        [[nodiscard]] const SaveParam &GetParam() const { return Param; }
-        [[nodiscard]] SaveParam &GetParam() { return Param; }
-
-    private:
-        [[nodiscard]] const DirectX::Image *GetImage() const { return Image.GetImages(); }
-    };
-};
+}
 
 CuEnum_MakeEnumSpec(CuImg::Detail::DxTex, WicPhotoProp);
+
+#include <algorithm>
+#include <memory>
+
+namespace CuImg
+{
+	/** @brief DirectXTex 多图中的单帧 RGBA 子图。 */
+	struct DirectXTexSubContext : IImageContext<DirectXTexSubContext, CuRGBA>
+	{
+		using VtI1 = std::int8_t;
+		using VtUi1 = std::uint8_t;
+		using VtI2 = std::int16_t;
+		using VtUi2 = std::uint16_t;
+		using VtI4 = std::int32_t;
+		using VtUi4 = std::uint32_t;
+		using VtI8 = std::int64_t;
+		using VtUi8 = std::uint64_t;
+		using VtR4 = float;
+		using VtR8 = double;
+		using VtUi1Array = std::vector<VtUi1>;
+		using VtWStr = std::wstring;
+		using VtWStrArray = std::vector<VtWStr>;
+		using VtBool = bool;
+		using VtTime = std::chrono::file_clock::time_point;
+
+		using PhotoProp = Detail::DxTex::WicPhotoProp;
+		using PropType = std::variant<
+			VtI1, VtUi1, VtI2, VtUi2, VtI4, VtUi4, VtI8, VtUi8, VtR4, VtR8, VtUi1Array, VtWStr, VtWStrArray, VtBool, VtTime>;
+
+		struct LoadInfo
+		{
+			bool SkipLoadWicProps = false;
+			DXGI_FORMAT SrcFmt = DXGI_FORMAT_R8G8B8A8_UNORM;
+			std::unordered_map<PhotoProp, PropType> WicProps{};
+		};
+
+		struct SaveParam
+		{
+			DXGI_FORMAT DestFmt = DXGI_FORMAT_R8G8B8A8_UNORM;
+			bool TexAlphaModePremultiplied = false;
+#ifdef CU_IMG_DIRECTXTEX_USE_WIC
+			ID3D11Device *CompressDevice = nullptr;
 #endif
+			GUID *WicFmt = nullptr;
+#ifdef CU_IMG_DIRECTXTEX_USE_WIC
+			struct WicJPEG
+			{
+				float ImageQuality = 0.9f;
+				WICBitmapTransformOptions BitmapTransform = WICBitmapTransformRotate0;
+				std::optional<std::array<std::uint32_t, 64>> Luminance{};
+				std::optional<std::array<std::uint32_t, 64>> Chrominance{};
+				WICJpegYCrCbSubsamplingOption JpegYCrCbSubsampling = WICJpegYCrCbSubsampling420;
+				bool SuppressApp0 = false;
+			} JPEG{};
+
+			struct WicJPEGXR
+			{
+				std::optional<std::uint8_t> AlphaDataDiscard{};
+				std::uint8_t AlphaQuality = 1;
+				WICBitmapTransformOptions BitmapTransform = WICBitmapTransformRotate0;
+				bool CompressedDomainTranscode = true;
+				bool FrequencyOrder = true;
+				std::optional<std::uint16_t> HorizontalTileSlices{};
+				bool IgnoreOverlap = false;
+				std::uint8_t ImageDataDiscard = 0;
+				float ImageQuality = 0.9f;
+				bool InterleavedAlpha = false;
+				bool Lossless = false;
+				std::uint8_t Overlap = 1;
+				bool ProgressiveMode = false;
+				std::uint8_t Quality = 1;
+				bool StreamOnly = false;
+				std::optional<std::uint8_t> Subsampling{};
+				bool UseCodecOptions = false;
+				std::optional<std::uint16_t> VerticalTileSlices{};
+			} JPEGXR{};
+
+			struct WicHDPhoto
+			{
+				float ImageQuality = 0.9f;
+				bool Lossless = false;
+				WICBitmapTransformOptions BitmapTransform = WICBitmapTransformRotate0;
+				bool UseCodecOptions = false;
+				std::uint8_t Quality = 10;
+				std::uint8_t Overlap = 1;
+				std::optional<std::uint8_t> Subsampling{};
+				std::optional<std::uint16_t> HorizontalTileSlices{};
+				std::optional<std::uint16_t> VerticalTileSlices{};
+				bool FrequencyOrder = true;
+				bool InterleavedAlpha = false;
+				std::uint8_t AlphaQuality = 1;
+				bool CompressedDomainTranscode = true;
+				std::uint8_t ImageDataDiscard = 0;
+				std::optional<std::uint8_t> AlphaDataDiscard{};
+				bool IgnoreOverlap = false;
+			} HDPhoto{};
+
+			struct WicTIFF
+			{
+				float CompressionQuality = 0.0;
+				WICTiffCompressionOption TiffCompressionMethod = WICTiffCompressionDontCare;
+			} TIFF{};
+
+			struct WicPNG
+			{
+				bool InterlaceOption = false;
+				WICPngFilterOption FilterOption = WICPngFilterUnspecified;
+			} PNG{};
+
+			struct WicBMP
+			{
+				bool EnableV5Header32bppBGRA = false;
+			} BMP{};
+#endif
+			std::unordered_map<PhotoProp, PropType> WicProps{};
+		};
+
+		struct RawData
+		{
+			DirectX::ScratchImage Image{};
+			LoadInfo Info{};
+			SaveParam Param{};
+		};
+
+		std::shared_ptr<RawData> raw{};
+		size_t Index = 0;
+
+		void EnsureRaw()
+		{
+			if (!raw)
+				raw = std::make_shared<RawData>();
+		}
+
+		[[nodiscard]] std::shared_ptr<RawData> &Raw()
+		{
+			EnsureRaw();
+			return raw;
+		}
+		[[nodiscard]] const std::shared_ptr<RawData> &Raw() const { return raw; }
+
+		[[nodiscard]] const LoadInfo &GetInfo() const
+		{
+			const_cast<DirectXTexSubContext *>(this)->EnsureRaw();
+			return raw->Info;
+		}
+		[[nodiscard]] LoadInfo &GetInfo()
+		{
+			EnsureRaw();
+			return raw->Info;
+		}
+		[[nodiscard]] const SaveParam &GetParam() const
+		{
+			const_cast<DirectXTexSubContext *>(this)->EnsureRaw();
+			return raw->Param;
+		}
+		[[nodiscard]] SaveParam &GetParam()
+		{
+			EnsureRaw();
+			return raw->Param;
+		}
+
+		void Create(const size_t, const size_t)
+		{
+			throw CuImg_StdException(u8"DirectXTexSubContext::Create is not supported");
+		}
+
+		[[nodiscard]] const DirectX::Image *GetDxImage() const
+		{
+			if (!raw || Index >= raw->Image.GetImageCount())
+				return nullptr;
+			return raw->Image.GetImages() + Index;
+		}
+
+		[[nodiscard]] const std::uint8_t *DataBytes() const
+		{
+			const auto *img = GetDxImage();
+			return img ? img->pixels : nullptr;
+		}
+		[[nodiscard]] std::uint8_t *DataBytes()
+		{
+			const auto *img = GetDxImage();
+			return img ? const_cast<std::uint8_t *>(img->pixels) : nullptr;
+		}
+		[[nodiscard]] size_t Width() const
+		{
+			const auto *img = GetDxImage();
+			return img ? img->width : 0;
+		}
+		[[nodiscard]] size_t Height() const
+		{
+			const auto *img = GetDxImage();
+			return img ? img->height : 0;
+		}
+		[[nodiscard]] size_t Linesize() const
+		{
+			const auto *img = GetDxImage();
+			return img ? img->rowPitch : 0;
+		}
+		[[nodiscard]] size_t Size() const { return Linesize() * Height(); }
+		[[nodiscard]] size_t Count() const { return Width() * Height(); }
+		[[nodiscard]] bool Empty() const { return GetDxImage() == nullptr; }
+	};
+
+	/** @brief DirectXTex 多图容器（ScratchImage 等）。 */
+	struct DirectXTexContext : IMultiImageContext<DirectXTexContext, DirectXTexSubContext>,
+							   IMultiCreateable<DirectXTexContext>
+	{
+		std::shared_ptr<DirectXTexSubContext::RawData> raw{};
+
+		DirectXTexContext() = default;
+		DirectXTexContext(const DirectXTexContext &other) { copyFrom(other); }
+		DirectXTexContext &operator=(const DirectXTexContext &other)
+		{
+			if (this != &other)
+				copyFrom(other);
+			return *this;
+		}
+		DirectXTexContext(DirectXTexContext &&) noexcept = default;
+		DirectXTexContext &operator=(DirectXTexContext &&) noexcept = default;
+
+		void EnsureRaw()
+		{
+			if (!raw)
+				raw = std::make_shared<DirectXTexSubContext::RawData>();
+		}
+
+		[[nodiscard]] std::shared_ptr<DirectXTexSubContext::RawData> &Raw()
+		{
+			EnsureRaw();
+			return raw;
+		}
+		[[nodiscard]] const std::shared_ptr<DirectXTexSubContext::RawData> &Raw() const { return raw; }
+
+		[[nodiscard]] const DirectXTexSubContext::LoadInfo &GetInfo() const
+		{
+			const_cast<DirectXTexContext *>(this)->EnsureRaw();
+			return raw->Info;
+		}
+		[[nodiscard]] DirectXTexSubContext::LoadInfo &GetInfo()
+		{
+			EnsureRaw();
+			return raw->Info;
+		}
+		[[nodiscard]] const DirectXTexSubContext::SaveParam &GetParam() const
+		{
+			const_cast<DirectXTexContext *>(this)->EnsureRaw();
+			return raw->Param;
+		}
+		[[nodiscard]] DirectXTexSubContext::SaveParam &GetParam()
+		{
+			EnsureRaw();
+			return raw->Param;
+		}
+
+		void Create(const size_t n, const size_t width, const size_t height)
+		{
+			EnsureRaw();
+			if (const auto hr = raw->Image.Initialize2D(DXGI_FORMAT_R8G8B8A8_UNORM, width, height, n, 1); FAILED(hr))
+				throw CuImg_DirectXTexException(u8"[ScratchImage::Initialize2D] ", Detail::DxTex::ErrStr(hr));
+		}
+
+		[[nodiscard]] size_t Size() const { return raw ? raw->Image.GetImageCount() : 0; }
+		[[nodiscard]] bool Empty() const { return Size() == 0; }
+
+		[[nodiscard]] DirectXTexSubContext At(const size_t index)
+		{
+			if (index >= Size())
+				throw CuImg_StdException(u8"DirectXTexContext index out of range");
+			DirectXTexSubContext sub{};
+			sub.raw = raw;
+			sub.Index = index;
+			return sub;
+		}
+		[[nodiscard]] DirectXTexSubContext At(const size_t index) const
+		{
+			return const_cast<DirectXTexContext *>(this)->At(index);
+		}
+
+	private:
+		void copyFrom(const DirectXTexContext &other)
+		{
+			if (!other.raw || other.raw->Image.GetImageCount() == 0)
+			{
+				raw.reset();
+				return;
+			}
+			raw = std::make_shared<DirectXTexSubContext::RawData>();
+			raw->Info = other.raw->Info;
+			raw->Param = other.raw->Param;
+			const auto &meta = other.raw->Image.GetMetadata();
+			if (const auto hr = raw->Image.Initialize(meta); FAILED(hr))
+				throw CuImg_DirectXTexException(u8"[ScratchImage::Initialize] ", Detail::DxTex::ErrStr(hr));
+			const auto *srcImages = other.raw->Image.GetImages();
+			auto *dstImages = raw->Image.GetImages();
+			const auto n = other.raw->Image.GetImageCount();
+			for (size_t i = 0; i < n; ++i)
+			{
+				if (!srcImages[i].pixels || !dstImages[i].pixels)
+					continue;
+				std::memcpy(dstImages[i].pixels, srcImages[i].pixels, srcImages[i].slicePitch);
+			}
+		}
+	};
+}
+#endif // CU_IMG_HAS_DIRECTXTEX

@@ -1,10 +1,18 @@
 #pragma once
 
+/**
+ * @file StdIO.hpp
+ * @brief 控制台彩色输出（命名空间 @c CuConsole ）。
+ * @note Windows 下使用控制台 API；其它平台退化为纯文本。
+ */
+
 #include <iostream>
+#include <string_view>
+#include <unordered_map>
 
 #include "../Utility/Utility.hpp"
 
-#ifdef CuUtil_Platform_Windows
+#ifdef CU_UTIL_PLATFORM_WINDOWS
 #include <Windows.h>
 #endif
 
@@ -35,7 +43,7 @@ namespace CuConsole
 		template <bool Line, typename Stream, typename... Args>
 		void WriteImpl(Stream &stream, Args &&...args)
 		{
-#ifdef CuUtil_Platform_Windows
+#ifdef CU_UTIL_PLATFORM_WINDOWS
 			static std::unordered_map<Color, WORD> ColorMap{
 				{Color::Red, FOREGROUND_RED},
 				{Color::Yellow, FOREGROUND_RED | FOREGROUND_GREEN},

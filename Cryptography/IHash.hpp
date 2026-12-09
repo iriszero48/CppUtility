@@ -1,5 +1,10 @@
 #pragma once
 
+/**
+ * @file IHash.hpp
+ * @brief 哈希结果接口。
+ */
+
 #include "Utility.hpp"
 
 namespace CuCrypto
@@ -44,7 +49,7 @@ namespace CuCrypto
 		}
 	};
 
-#define CuCrypto_MakeU8ArrayHashImpl(type)                               \
+#define CuCrypto__MakeU8ArrayHashImpl(type)                               \
 	template <>                                                          \
 	inline void Hash<type>::ToString(std::string &buf) const             \
 	{                                                                    \

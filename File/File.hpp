@@ -1,5 +1,10 @@
 #pragma once
 
+/**
+ * @file File.hpp
+ * @brief 文件读写辅助：打开流、读全部字节/文本等（命名空间 @c CuFile ）。
+ */
+
 #include <string>
 #include <filesystem>
 #include <fstream>
@@ -47,13 +52,13 @@ namespace CuFile
         try
         {
             fs.read(reinterpret_cast<char *>(*ptr), size);
-
             fs.close();
         }
-        catch (const std::exception_ptr &ex)
+        catch (...)
         {
             delete[] *ptr;
-            std::rethrow_exception(ex);
+            *ptr = nullptr;
+            throw;
         }
     }
 

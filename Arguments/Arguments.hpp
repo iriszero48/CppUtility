@@ -1,5 +1,11 @@
 #pragma once
 
+/**
+ * @file Arguments.hpp
+ * @brief 命令行参数解析（命名空间 @c CuArgs ）。
+ */
+
+#include <algorithm>
 #include <any>
 #include <charconv>
 #include <filesystem>
@@ -69,6 +75,19 @@ namespace CuArgs
 
         std::unordered_set<std::string> Alias{};
 
+        IArgument &AddAlias(std::string alias)
+        {
+            Alias.emplace(std::move(alias));
+            return *this;
+        }
+
+        template <typename... Args>
+        IArgument &AddAliases(Args &&...aliases)
+        {
+            (AddAlias(std::forward<Args>(aliases)), ...);
+            return *this;
+        }
+
         IArgument() = default;
         virtual ~IArgument() = default;
         IArgument(const IArgument &) = default;
@@ -107,8 +126,8 @@ namespace CuArgs
                           ValueType defaultValue,
                           ConvertFuncType convert = DefaultConvert,
                           ToStringFuncType toString = DefaultToString)
-            : name(std::move(name)), desc(std::move(desc)), val(std::move(defaultValue)), convert(std::move(convert)),
-              toString(std::move(toString))
+            : name_(std::move(name)), desc_(std::move(desc)), val_(std::move(defaultValue)), convert_(std::move(convert)),
+              toString_(std::move(toString))
         {
         }
 
@@ -116,7 +135,7 @@ namespace CuArgs
                           std::string desc,
                           ConvertFuncType convert = DefaultConvert,
                           ToStringFuncType toString = DefaultToString)
-            : name(std::move(name)), desc(std::move(desc)), convert(std::move(convert)), toString(std::move(toString))
+            : name_(std::move(name)), desc_(std::move(desc)), convert_(std::move(convert)), toString_(std::move(toString))
         {
         }
 
@@ -124,11 +143,11 @@ namespace CuArgs
         {
 	        try
 	        {
-		        auto raw = convert(std::get<ConvertFuncParamInlineType>(value));
+		        auto raw = convert_(std::get<ConvertFuncParamInlineType>(value));
 		        if (!Validate(raw))
 			        throw ConvertException("Validate failed");
 
-		        val = std::move(raw);
+		        val_ = std::move(raw);
 	        }
 	        catch (const std::exception& ex)
 	        {
@@ -139,17 +158,17 @@ namespace CuArgs
 
         [[nodiscard]] std::any Get() const override
         {
-            return val;
+            return val_;
         }
 
         [[nodiscard]] std::string GetName() const override
         {
-            return name;
+            return name_;
         }
 
         [[nodiscard]] std::string GetDesc() const override
         {
-            return desc;
+            return desc_;
         }
 
         [[nodiscard]] ArgLengthType GetArgLength() const override
@@ -159,7 +178,7 @@ namespace CuArgs
 
         [[nodiscard]] bool Empty() const override
         {
-            return !val.has_value();
+            return !val_.has_value();
         }
 
         [[nodiscard]] bool IsRequired() const override
@@ -169,7 +188,7 @@ namespace CuArgs
 
         [[nodiscard]] std::string ToString() const override
         {
-            return toString(std::any_cast<ValueType>(val));
+            return toString_(std::any_cast<ValueType>(val_));
         }
 
         static ValueType DefaultConvert(ConvertFuncParamType value)
@@ -203,11 +222,11 @@ namespace CuArgs
         }
 
     private:
-        std::string name;
-        std::string desc;
-        std::any val{};
-        ConvertFuncType convert;
-        ToStringFuncType toString;
+        std::string name_;
+        std::string desc_;
+        std::any val_{};
+        ConvertFuncType convert_;
+        ToStringFuncType toString_;
     };
 
     template <typename T, bool Required = false>
@@ -316,24 +335,24 @@ namespace CuArgs
         {
             const auto reqCheck = [&]
             {
-                return CuRanges::FindIf(args,
+                return CuRanges::FindIf(args_,
                                             [](const auto &pair)
                                             { return pair.second->IsRequired() && pair.second->Empty(); });
             };
 
-            if (argc == 1 && reqCheck() != args.end())
+            if (argc == 1 && reqCheck() != args_.end())
                 throw Exception("at least one option must be specified");
 
             for (auto i = 1; i < argc; ++i)
             {
-                auto pos = args.find(argv[i]);
+                auto pos = args_.find(argv[i]);
                 ArgLengthType def = 0;
-                if (pos == args.end())
+                if (pos == args_.end())
                 {
-                    pos = args.find("");
+                    pos = args_.find("");
                     def = 1;
                 }
-                if (pos != args.end())
+                if (pos != args_.end())
                 {
                     if (const auto len = pos->second->GetArgLength(); len + i - def < argc)
                     {
@@ -367,27 +386,27 @@ namespace CuArgs
                     throw Exception(CuStr::Appends("unrecognized option: ", argv[i]));
                 }
             }
-            if (const auto p = reqCheck(); p != args.end())
+            if (const auto p = reqCheck(); p != args_.end())
                 throw Exception(CuStr::Appends("missing option: ", p->second->GetName()));
         }
 
     private:
-        void CheckAdd(const std::string& name, IArgument* arg)
+        void checkAdd(const std::string& name, IArgument* arg)
         {
-            if (args.contains(name))
+            if (args_.contains(name))
             {
                 throw Exception(CuStr::Appends("\"", name, "\" existed"));
             }
-            args[name] = arg;
+            args_[name] = arg;
         }
 
         template <typename T>
-        void AddImpl(T &arg)
+        void addImpl(T &arg)
         {
-            CheckAdd(arg.GetName(), &arg);
+            checkAdd(arg.GetName(), &arg);
             for (const auto & alias : arg.Alias)
             {
-                CheckAdd(alias, &arg);
+                checkAdd(alias, &arg);
             }
         }
 
@@ -395,19 +414,19 @@ namespace CuArgs
         template <typename T, ArgLengthType ArgLength, bool Required>
         void Add(Argument<T, ArgLength, Required> &arg)
         {
-            AddImpl(arg);
+            addImpl(arg);
         }
 
         template <typename T, bool Required>
         void Add(EnumArgument<T, Required> &arg)
         {
-            AddImpl(arg);
+            addImpl(arg);
         }
 
         template <bool Required>
         void Add(BoolArgument<Required> &arg)
         {
-            AddImpl(arg);
+            addImpl(arg);
         }
 
         template <typename... Args>
@@ -418,39 +437,57 @@ namespace CuArgs
 
         [[nodiscard]] std::string GetDesc() const
         {
-            std::priority_queue<std::string, std::vector<std::string>, std::greater<>> item{};
-            std::size_t maxLen = 0;
-            for (const auto &[k, v] : args)
+            std::unordered_set<IArgument *> seen{};
+            struct Item
             {
-                if (const auto len = k.length(); len > maxLen)
-                    maxLen = len;
-                std::string name = k;
-                for (const auto & alias : v->Alias)
+                std::string display;
+                IArgument *arg = nullptr;
+                bool operator>(const Item &o) const { return display > o.display; }
+            };
+            std::priority_queue<Item, std::vector<Item>, std::greater<>> item{};
+            std::size_t maxLen = 0;
+            for (const auto &[k, v] : args_)
+            {
+                // Only emit the canonical name entry. Inserting into `seen` before this
+                // check races with unordered_map iteration order: visiting an alias key
+                // first would mark the arg seen and drop it from the description.
+                if (k != v->GetName())
+                    continue;
+                if (!seen.insert(v).second)
+                    continue;
+                std::string name = v->GetName();
+                for (const auto &alias : v->Alias)
                 {
                     name.push_back(',');
                     name.append(alias);
                 }
-                item.push(name);
+                maxLen = std::max(maxLen, name.length());
+                item.push(Item{std::move(name), v});
             }
 
             std::string ss;
             while (!item.empty())
             {
-                const auto &i = item.top();
-                ss.append(CuStr::Appends("\"", i, "\"", std::string(maxLen - i.length(), ' '), ": ",
-                                         args.at(i)->GetDesc(), "\n"));
+                const auto cur = item.top();
                 item.pop();
+                ss.append(CuStr::Appends("\"", cur.display, "\"", std::string(maxLen - cur.display.length(), ' '), ": ",
+                                         cur.arg->GetDesc(), "\n"));
             }
             return ss;
         }
 
         [[nodiscard]] std::string GetValuesDesc() const
         {
+            std::unordered_set<IArgument *> seen{};
             std::priority_queue<std::string, std::vector<std::string>, std::greater<>> item{};
             std::size_t maxLen = 0;
-            for (const auto &[k, v] : args)
+            for (const auto &[k, v] : args_)
             {
                 if (v->Empty())
+                    continue;
+                if (k != v->GetName())
+                    continue;
+                if (!seen.insert(v).second)
                     continue;
                 if (const auto len = k.length(); len > maxLen)
                     maxLen = len;
@@ -462,7 +499,7 @@ namespace CuArgs
             {
                 const auto &i = item.top();
                 ss.append(CuStr::Combine("Arguments [info]: ", "\"", i, "\"", std::string(maxLen - i.length(), ' '), ": ",
-                                         args.at(i)->ToString(), "\n"));
+                                         args_.at(i)->ToString(), "\n"));
                 item.pop();
             }
             return ss;
@@ -477,15 +514,15 @@ namespace CuArgs
             }
             catch (const std::exception &e)
             {
-                throw Exception(CuStr::Appends("[arg:", args.at(arg.GetName())->GetName(), "] ", e.what()));
+                throw Exception(CuStr::Appends("[arg:", args_.at(arg.GetName())->GetName(), "] ", e.what()));
             }
         }
 
         template <typename T, ArgLengthType Len, bool Required>
         [[nodiscard]] std::optional<T> Get(const Argument<T, Len, Required> &arg) const
         {
-            auto it = args.find(arg.GetName());
-            if (it == args.end()) throw Exception(CuStr::Appends("[arg:", arg.GetName(), "] Option not found"));
+            auto it = args_.find(arg.GetName());
+            if (it == args_.end()) throw Exception(CuStr::Appends("[arg:", arg.GetName(), "] Option not found"));
 
             const auto* ia = it->second;
             return ia->Empty() ? std::nullopt : std::make_optional(std::any_cast<T>(ia->Get()));
@@ -493,16 +530,16 @@ namespace CuArgs
 
         [[nodiscard]] IArgument *operator[](const std::string &arg)
         {
-            return args.at(arg);
+            return args_.at(arg);
         }
 
         template <typename T, ArgLengthType Len, bool Required>
         [[nodiscard]] IArgument *operator[](const Argument<T, Len, Required> &arg)
         {
-            return args.at(arg.GetName());
+            return args_.at(arg.GetName());
         }
 
     private:
-        std::unordered_map<std::string, IArgument *> args;
+        std::unordered_map<std::string, IArgument *> args_;
     };
 }

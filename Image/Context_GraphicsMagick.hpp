@@ -1,26 +1,74 @@
 #pragma once
 
+/**
+ * @file Context_GraphicsMagick.hpp
+ * @brief GraphicsMagick Magick++ 离散图/多图上下文。
+ *
+ * @par 启用宏
+ * - @c CU_IMG_HAS_GRAPHICSMAGICK
+ * - 依 @c QuantumDepth 自动定义 @c CU_IMG_GM_USE_DEPTH_8 （8）或 @c CU_IMG_GM_USE_DEPTH_16 （16）
+ *
+ * @note 像素为 RGB+Opacity（非 RGBA）。包含 Magick 头后会取消可能冲突的 @c ssize_t / min / max 宏。
+ * @warning 使用前需 Magick++ 运行时初始化（见 File 侧 EnsureMagickInit）。
+ */
+
 #ifdef CU_IMG_HAS_GRAPHICSMAGICK
 #include "IContext.hpp"
+#include "Exception.hpp"
+#include "Context_None.hpp"
 
+#include <cstdlib>
+#include <cstdint>
+#include <iterator>
+#include <memory>
 #include <optional>
+#include <type_traits>
+#include <vector>
 
 #include <Magick++.h>
 
+#include "../Assert/Assert.hpp"
 #include "../Utility/Utility.hpp"
 
+// GraphicsMagick (Windows) may `#define ssize_t int`, which breaks wxWidgets'
+// `typedef __int64 ssize_t`. Drop the macro after Magick headers.
+#ifdef ssize_t
+#undef ssize_t
+#endif
 #undef min
 #undef max
+
+// Magick PixelPacket is RGB+Opacity (not RGBA). One matte T per QuantumDepth:
+// - 16: CuRGBOpacity16 (native Quantum)
+// - 8: CuRGBOpacity (u8 scaled to/from Quantum)
+#ifndef QuantumDepth
+#error "GraphicsMagick: QuantumDepth is not defined (include Magick++ / magick headers first)"
+#elif QuantumDepth == 16
+#define CU_IMG_GM_USE_DEPTH_16 1
+#elif QuantumDepth == 8
+#define CU_IMG_GM_USE_DEPTH_8 1
+#else
+#error "GraphicsMagick: unsupported QuantumDepth (only 8 or 16)"
+#endif
 
 namespace CuImg
 {
     namespace Detail::GraphicsMagick
     {
-        [[maybe_unused]] static const auto MagickInit = []()
+        inline void EnsureMagickInit()
         {
-            Magick::InitializeMagick(nullptr);
-            return true;
-        }();
+            static const bool inited = []()
+            {
+                const char *path = nullptr;
+                if (const char *home = std::getenv("MAGICK_HOME"))
+                    path = home;
+                else if (const char *cfg = std::getenv("MAGICK_CONFIGURE_PATH"))
+                    path = cfg;
+                Magick::InitializeMagick(path);
+                return true;
+            }();
+            (void)inited;
+        }
 
         template <bool Const = true>
         struct IteratorPixelPacketPtr
@@ -34,7 +82,108 @@ namespace CuImg
         };
     }
 
-    struct GraphicsMagickContext : IDiscreteImageContext<GraphicsMagickContext, CuRGBOpacity16>
+    namespace Detail::GraphicsMagick
+    {
+        template <typename T>
+        T FromPacket(const Magick::PixelPacket &pix)
+        {
+#ifdef CU_IMG_GM_USE_DEPTH_16
+            if constexpr (std::is_same_v<T, CuRGBOpacity16>)
+            {
+                return T{pix.red, pix.green, pix.blue, pix.opacity};
+            }
+            else
+#endif
+#ifdef CU_IMG_GM_USE_DEPTH_8
+            if constexpr (std::is_same_v<T, CuRGBOpacity>)
+            {
+                return T{static_cast<uint8_t>(pix.red), static_cast<uint8_t>(pix.green),
+                         static_cast<uint8_t>(pix.blue), static_cast<uint8_t>(pix.opacity)};
+            }
+            else
+#endif
+            {
+                static_assert(sizeof(T) == 0, "unsupported GraphicsMagick pixel type");
+            }
+        }
+
+        template <typename T>
+        void ToPacket(Magick::PixelPacket &pix, const T &src)
+        {
+#ifdef CU_IMG_GM_USE_DEPTH_16
+            if constexpr (std::is_same_v<T, CuRGBOpacity16>)
+            {
+                pix.red = src.R;
+                pix.green = src.G;
+                pix.blue = src.B;
+                pix.opacity = src.Opacity;
+            }
+            else
+#endif
+#ifdef CU_IMG_GM_USE_DEPTH_8
+            if constexpr (std::is_same_v<T, CuRGBOpacity>)
+            {
+                pix.red = src.R;
+                pix.green = src.G;
+                pix.blue = src.B;
+                pix.opacity = src.Opacity;
+            }
+            else
+#endif
+            {
+                static_assert(sizeof(T) == 0, "unsupported GraphicsMagick pixel type");
+            }
+        }
+
+        template <typename T>
+        inline constexpr bool IsSupportedPixelType()
+        {
+#ifdef CU_IMG_GM_USE_DEPTH_8
+            if constexpr (std::is_same_v<T, CuRGBOpacity>)
+                return true;
+            else
+#endif
+#ifdef CU_IMG_GM_USE_DEPTH_16
+            if constexpr (std::is_same_v<T, CuRGBOpacity16>)
+                return true;
+            else
+#endif
+                return false;
+        }
+
+        // Convert Magick image into TrueColorMatte matching T's channel width.
+        template <typename T>
+        inline void EnsureImageMatchesPixelType(Magick::Image &img)
+        {
+            static_assert(IsSupportedPixelType<T>(), "GraphicsMagick: pixel type not enabled for this Magick build");
+
+            if (img.colorSpace() != Magick::RGBColorspace && img.colorSpace() != Magick::sRGBColorspace)
+                img.colorSpace(Magick::RGBColorspace);
+
+            img.type(Magick::TrueColorMatteType);
+            if (!img.matte())
+                img.matte(true);
+
+#ifdef CU_IMG_GM_USE_DEPTH_16
+            if constexpr (std::is_same_v<T, CuRGBOpacity16>)
+            {
+                if (img.depth() < 16)
+                    img.depth(16);
+            }
+#endif
+#ifdef CU_IMG_GM_USE_DEPTH_8
+            if constexpr (std::is_same_v<T, CuRGBOpacity>)
+            {
+                if (img.depth() > 8)
+                    img.depth(8);
+            }
+#endif
+        }
+    }
+
+    template <typename T>
+    /** @brief Magick::Image 离散像素上下文（RGBOpacity）。 */
+    struct GraphicsMagickContext : IDiscreteImageContext<GraphicsMagickContext<T>, T>, ICreateable<GraphicsMagickContext<T>>
     {
         struct LoadInfo
         {
@@ -59,48 +208,41 @@ namespace CuImg
                 {
                     return ~0ULL;
                 }
-            } ctx;
+            } ctx_;
 
-            std::optional<Magick::Pixels> val{};
+            std::optional<Magick::Pixels> val_{};
 
             struct Proxy
             {
                 PixelPacketPtr Ptr = nullptr;
 
-                Proxy &operator=(const CuRGBOpacity16 &pix)
+                Proxy &operator=(const T &pix)
                 {
-                    Ptr->red = pix.R;
-                    Ptr->green = pix.G;
-                    Ptr->blue = pix.B;
-                    Ptr->opacity = pix.Opacity;
+                    Detail::GraphicsMagick::ToPacket<T>(*Ptr, pix);
                     return *this;
                 }
 
-                operator CuRGBOpacity16() const
+                operator T() const
                 {
-                    return {
-                        Ptr->red,
-                        Ptr->green,
-                        Ptr->blue,
-                        Ptr->opacity};
+                    return Detail::GraphicsMagick::FromPacket<T>(*Ptr);
                 }
             };
 
-            void Clear()
+            void clear()
             {
-                if (!Const && val)
+                if (!Const && val_)
                 {
-                    val->sync();
+                    val_->sync();
                 }
-                val.reset();
-                ctx = {};
+                val_.reset();
+                ctx_ = {};
             }
 
         public:
             using iterator_category = std::random_access_iterator_tag;
-            using value_type = CuRGBOpacity16;
+            using value_type = T;
             using difference_type = std::int64_t;
-            using pointer = CuRGBOpacity16 *;
+            using pointer = T *;
             using reference = Proxy;
 
             iterator() {}
@@ -108,59 +250,85 @@ namespace CuImg
             {
                 if constexpr (!Const)
                     img.modifyImage();
-                val.emplace(img);
+                val_.emplace(img);
                 const auto cs = img.columns();
                 const auto rs = img.rows();
-                ctx.Pixels = val->get(0, 0, cs, rs);
-                ctx.Size = cs * rs;
+                ctx_.Pixels = val_->get(0, 0, cs, rs);
+                ctx_.Size = cs * rs;
                 if (cs && rs)
-                    ctx.Idx = 0;
+                    ctx_.Idx = 0;
             }
             iterator(const iterator &) = delete;
             iterator(iterator &&it) noexcept
             {
-                Clear();
-                ctx = std::move(it.ctx);
-                val = std::move(it.val);
-                it.val = {};
-                it.ctx = {};
+                clear();
+                ctx_ = std::move(it.ctx_);
+                val_ = std::move(it.val_);
+                it.val_ = {};
+                it.ctx_ = {};
             }
             ~iterator()
             {
-                Clear();
+                clear();
             }
 
             iterator &operator=(const iterator &) = delete;
             iterator &operator=(iterator &&it) noexcept
             {
-                Clear();
-                ctx = std::move(it.ctx);
-                val = std::move(it.val);
-                it.val = {};
-                it.ctx = {};
+                clear();
+                ctx_ = std::move(it.ctx_);
+                val_ = std::move(it.val_);
+                it.val_ = {};
+                it.ctx_ = {};
                 return *this;
             }
 
             iterator &operator++()
             {
-                ctx.Idx += 1;
-                if (ctx.Idx >= ctx.Size)
-                    ctx.Idx = Context::Nop();
+                ctx_.Idx += 1;
+                if (ctx_.Idx >= ctx_.Size)
+                    ctx_.Idx = Context::Nop();
                 return *this;
             }
 
-            bool operator==(const iterator &other) const { return ctx.Idx == other.ctx.Idx; }
+            bool operator==(const iterator &other) const { return ctx_.Idx == other.ctx_.Idx; }
             bool operator!=(const iterator &other) const { return !(*this == other); }
 
-            reference operator*() const { return Proxy{ctx.Pixels + ctx.Idx}; }
+            reference operator*() const { return Proxy{ctx_.Pixels + ctx_.Idx}; }
         };
 
-        Magick::Image Img{};
+        Magick::Image Img;
+
+        GraphicsMagickContext() : Img((Detail::GraphicsMagick::EnsureMagickInit(), Magick::Image{})) {}
+
+        GraphicsMagickContext(const GraphicsMagickContext &other)
+            : Info(other.Info), Param(other.Param), Img((Detail::GraphicsMagick::EnsureMagickInit(), other.Img))
+        {
+            Img.modifyImage();
+        }
+
+        GraphicsMagickContext &operator=(const GraphicsMagickContext &other)
+        {
+            if (this != &other)
+            {
+                Info = other.Info;
+                Param = other.Param;
+                Detail::GraphicsMagick::EnsureMagickInit();
+                Img = other.Img;
+                Img.modifyImage();
+            }
+            return *this;
+        }
+
+        GraphicsMagickContext(GraphicsMagickContext &&) noexcept = default;
+        GraphicsMagickContext &operator=(GraphicsMagickContext &&) noexcept = default;
 
         void Create(const size_t width, const size_t height)
         {
+            Detail::GraphicsMagick::EnsureMagickInit();
             CuAssert(width < std::numeric_limits<int>::max() && height < std::numeric_limits<int>::max());
-            Img = Magick::Image(Magick::Geometry(static_cast<int>(width), static_cast<int>(height)), {});
+            Img = Magick::Image(Magick::Geometry(static_cast<int>(width), static_cast<int>(height)), Magick::Color("black"));
+            Detail::GraphicsMagick::EnsureImageMatchesPixelType<T>(Img);
         }
 
         [[nodiscard]] size_t Width() const { return Img.size().width(); }
@@ -181,48 +349,186 @@ namespace CuImg
         [[nodiscard]] iterator<false> end() { return {}; }
         [[nodiscard]] iterator<true> end() const { return {}; }
 
-        [[nodiscard]] CuRGBOpacity16 At(const size_t row, const size_t col) const
+        [[nodiscard]] T At(const size_t row, const size_t col) const
         {
             CuAssert(col < std::min<size_t>(Width(), std::numeric_limits<int>::max()) && row < std::min<size_t>(Height(), std::numeric_limits<int>::max()));
 
-            const auto *pix = GetPixels().get(static_cast<int>(col), static_cast<int>(row), 1, 1);
-            return {
-                pix->red,
-                pix->green,
-                pix->blue,
-                pix->opacity};
+            const auto *pix = getPixels().get(static_cast<int>(col), static_cast<int>(row), 1, 1);
+            return Detail::GraphicsMagick::FromPacket<T>(*pix);
         }
 
-        GraphicsMagickContext &Set(const size_t row, const size_t col, const CuRGBOpacity16 &pixel)
+        GraphicsMagickContext &Set(const size_t row, const size_t col, const T &pixel)
         {
             CuAssert(col < std::min<size_t>(Width(), std::numeric_limits<int>::max()) && row < std::min<size_t>(Height(), std::numeric_limits<int>::max()));
 
-            auto pixels = GetPixels();
+            auto pixels = getPixels();
             auto *pix = pixels.get(static_cast<int>(col), static_cast<int>(row), 1, 1);
-            pix->red = pixel.R;
-            pix->green = pixel.G;
-            pix->blue = pixel.B;
-            pix->opacity = pixel.Opacity;
+            Detail::GraphicsMagick::ToPacket<T>(*pix, pixel);
             pixels.sync();
             return *this;
         }
 
     private:
-        void EnsureModifyImage()
+        void ensureModifyImage()
         {
             Img.modifyImage();
         }
 
-        [[nodiscard]] Magick::Pixels GetPixels() const
+        [[nodiscard]] Magick::Pixels getPixels() const
         {
             return {const_cast<Magick::Image &>(Img)};
         }
 
-        [[nodiscard]] Magick::Pixels GetPixels()
+        [[nodiscard]] Magick::Pixels getPixels()
         {
-            EnsureModifyImage();
+            ensureModifyImage();
             return {Img};
         }
     };
+
+	template <typename T>
+	struct GraphicsMagickSubContext : IDiscreteImageContext<GraphicsMagickSubContext<T>, T>
+	{
+		std::shared_ptr<Magick::Image> img{};
+
+		struct LoadInfo
+		{
+		} Info{};
+		struct SaveParam
+		{
+		} Param{};
+
+		void Create(const size_t, const size_t)
+		{
+			throw CuImg_StdException(u8"GraphicsMagickSubContext::Create is not supported");
+		}
+
+		[[nodiscard]] std::shared_ptr<Magick::Image> &Raw() { return img; }
+		[[nodiscard]] const std::shared_ptr<Magick::Image> &Raw() const { return img; }
+
+		[[nodiscard]] size_t Width() const { return img ? img->size().width() : 0; }
+		[[nodiscard]] size_t Height() const { return img ? img->size().height() : 0; }
+		[[nodiscard]] size_t Count() const { return Width() * Height(); }
+		[[nodiscard]] bool Empty() const { return !img || !img->isValid(); }
+
+		[[nodiscard]] const LoadInfo &GetInfo() const { return Info; }
+		[[nodiscard]] LoadInfo &GetInfo() { return Info; }
+		[[nodiscard]] const SaveParam &GetParam() const { return Param; }
+		[[nodiscard]] SaveParam &GetParam() { return Param; }
+
+		[[nodiscard]] T At(const size_t row, const size_t col) const
+		{
+			Magick::Pixels view(*img);
+			const auto *pix = view.get(static_cast<int>(col), static_cast<int>(row), 1, 1);
+			return Detail::GraphicsMagick::FromPacket<T>(*pix);
+		}
+
+		GraphicsMagickSubContext &Set(const size_t row, const size_t col, const T &pixel)
+		{
+			img->modifyImage();
+			Magick::Pixels view(*img);
+			auto *pix = view.get(static_cast<int>(col), static_cast<int>(row), 1, 1);
+			Detail::GraphicsMagick::ToPacket<T>(*pix, pixel);
+			view.sync();
+			return *this;
+		}
+
+		[[nodiscard]] typename GraphicsMagickContext<T>::template iterator<false> begin()
+		{
+			return {*img};
+		}
+		[[nodiscard]] typename GraphicsMagickContext<T>::template iterator<true> begin() const
+		{
+			return {const_cast<Magick::Image &>(*img)};
+		}
+		[[nodiscard]] typename GraphicsMagickContext<T>::template iterator<false> end() { return {}; }
+		[[nodiscard]] typename GraphicsMagickContext<T>::template iterator<true> end() const { return {}; }
+	};
+
+	template <typename T>
+	/** @brief GraphicsMagick 多图容器。 */
+	struct MultiGraphicsMagickContext : IMultiImageContext<MultiGraphicsMagickContext<T>, GraphicsMagickSubContext<T>>,
+										IMultiCreateable<MultiGraphicsMagickContext<T>>
+	{
+		std::vector<std::shared_ptr<Magick::Image>> Images{};
+
+		struct LoadInfo
+		{
+		} Info{};
+		struct SaveParam
+		{
+		} Param{};
+
+		MultiGraphicsMagickContext() = default;
+		MultiGraphicsMagickContext(const MultiGraphicsMagickContext &other) { copyFrom(other); }
+		MultiGraphicsMagickContext &operator=(const MultiGraphicsMagickContext &other)
+		{
+			if (this != &other)
+				copyFrom(other);
+			return *this;
+		}
+		MultiGraphicsMagickContext(MultiGraphicsMagickContext &&) noexcept = default;
+		MultiGraphicsMagickContext &operator=(MultiGraphicsMagickContext &&) noexcept = default;
+
+		void Create(const size_t n, const size_t width, const size_t height)
+		{
+			Detail::GraphicsMagick::EnsureMagickInit();
+			CuAssert(width < std::numeric_limits<int>::max() && height < std::numeric_limits<int>::max());
+			Images.clear();
+			Images.reserve(n);
+			const Magick::Geometry geom(static_cast<int>(width), static_cast<int>(height));
+			for (size_t i = 0; i < n; ++i)
+			{
+				auto frame = std::make_shared<Magick::Image>(geom, Magick::Color("black"));
+				Detail::GraphicsMagick::EnsureImageMatchesPixelType<T>(*frame);
+				Images.push_back(std::move(frame));
+			}
+		}
+
+		[[nodiscard]] size_t Size() const { return Images.size(); }
+		[[nodiscard]] bool Empty() const { return Images.empty(); }
+
+		[[nodiscard]] const std::vector<std::shared_ptr<Magick::Image>> &Raw() const { return Images; }
+		[[nodiscard]] std::vector<std::shared_ptr<Magick::Image>> &Raw() { return Images; }
+
+		[[nodiscard]] const LoadInfo &GetInfo() const { return Info; }
+		[[nodiscard]] LoadInfo &GetInfo() { return Info; }
+		[[nodiscard]] const SaveParam &GetParam() const { return Param; }
+		[[nodiscard]] SaveParam &GetParam() { return Param; }
+
+		[[nodiscard]] GraphicsMagickSubContext<T> At(const size_t index)
+		{
+			if (index >= Images.size())
+				throw CuImg_StdException(u8"MultiGraphicsMagickContext index out of range");
+			GraphicsMagickSubContext<T> sub{};
+			sub.img = Images[index];
+			return sub;
+		}
+		[[nodiscard]] GraphicsMagickSubContext<T> At(const size_t index) const
+		{
+			return const_cast<MultiGraphicsMagickContext *>(this)->At(index);
+		}
+
+	private:
+		void copyFrom(const MultiGraphicsMagickContext &other)
+		{
+			Detail::GraphicsMagick::EnsureMagickInit();
+			Info = other.Info;
+			Param = other.Param;
+			Images.clear();
+			Images.reserve(other.Images.size());
+			for (const auto &src : other.Images)
+			{
+				if (!src)
+				{
+					Images.push_back(nullptr);
+					continue;
+				}
+				auto frame = std::make_shared<Magick::Image>(*src);
+				frame->modifyImage();
+				Images.push_back(std::move(frame));
+			}
+		}
+	};
 }
-#endif
+#endif // CU_IMG_HAS_GRAPHICSMAGICK

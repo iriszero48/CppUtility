@@ -1,5 +1,11 @@
 #pragma once
 
+/**
+ * @file Log.hpp
+ * @brief 分级日志写入器 @c Logger （经 @c CuThread::Channel 投递）。
+ * @note 便捷宏：@c CuLog_Err / @c CuLog_Warn / @c CuLog_Info / @c CuLog_Verb / @c CuLog_Debug （见 LogMain.hpp）。
+ */
+
 #include "LogLevel.hpp"
 
 #include "../Thread/Thread.hpp"
@@ -24,13 +30,13 @@ namespace CuLog
 		{
 			if (Lv <= Level)
 			{
-				WriteImpl<Lv>(T{std::forward<Args>(args)...});
+				writeImpl<Lv>(T{std::forward<Args>(args)...});
 			}
 		}
 
 	private:
 		template <LogLevel Lv>
-		void WriteImpl(T &&msg)
+		void writeImpl(T &&msg)
 		{
 			Chan.Write(MsgType{Lv, msg});
 		}

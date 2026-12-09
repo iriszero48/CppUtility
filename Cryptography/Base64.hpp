@@ -1,5 +1,10 @@
 #pragma once
 
+/**
+ * @file Base64.hpp
+ * @brief Base64 编解码。
+ */
+
 #include "Base85.hpp"
 
 namespace CuCrypto
@@ -46,10 +51,10 @@ namespace CuCrypto
 	class Base64 : public IEncoding<Base64>
 	{
 	private:
-		bool padEnd = false;
+		bool padEnd_ = false;
 
 	public:
-		Base64(bool pad = false) : padEnd(pad) {}
+		Base64(bool pad = false) : padEnd_(pad) {}
 
 		template <typename SIt, typename DIt>
 		void EncodeCore(SIt begin, SIt end, DIt dest)
@@ -86,10 +91,10 @@ namespace CuCrypto
 				if (bufIdx >= 2)
 				{
 					dest++ = c;
-					if (padEnd)
+					if (padEnd_)
 						dest++ = '=';
 				}
-				else if (padEnd)
+				else if (padEnd_)
 				{
 					dest++ = '=';
 					dest++ = '=';

@@ -1,5 +1,10 @@
 #pragma once
 
+/**
+ * @file Ascii85.hpp
+ * @brief Ascii85 编解码。
+ */
+
 #include "Base85.hpp"
 
 namespace CuCrypto

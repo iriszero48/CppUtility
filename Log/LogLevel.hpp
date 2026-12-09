@@ -1,5 +1,10 @@
 #pragma once
 
+/**
+ * @file LogLevel.hpp
+ * @brief 日志级别枚举 @c LogLevel 。
+ */
+
 #include "../Enum/Enum.hpp"
 
 namespace CuLog

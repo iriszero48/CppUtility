@@ -1,5 +1,11 @@
 #pragma once
 
+/**
+ * @file String.hpp
+ * @brief 字符串工具与 UTF-8 封装（@c CuStr::U8String / @c Format / 编码转换等）。
+ * @note 有 @c __cpp_lib_char8_t 时定义 @c CU_STR_USE_CHAR8 ，底层用 @c std::u8string 。
+ */
+
 #include <algorithm>
 #include <charconv>
 #include <filesystem>
@@ -9,7 +15,7 @@
 #include <string_view>
 
 #ifdef __cpp_lib_char8_t
-#define __U8stringUseChar8
+#define CU_STR_USE_CHAR8
 #endif
 
 namespace CuStr
@@ -20,14 +26,14 @@ namespace CuStr
     class U8StringView;
 
     using U8StringType =
-#ifdef __U8stringUseChar8
+#ifdef CU_STR_USE_CHAR8
             std::u8string;
 #else
             U8String;
 #endif
 
     using U8StringViewType =
-#ifdef __U8stringUseChar8
+#ifdef CU_STR_USE_CHAR8
             std::u8string_view;
 #else
             U8StringView;
@@ -45,7 +51,7 @@ namespace CuStr
 
         U8String(U8StringView);
 
-#ifndef __U8stringUseChar8
+#ifndef CU_STR_USE_CHAR8
         operator std::filesystem::path() const
         {
             return std::filesystem::u8path(std::string_view{data(), size()});
@@ -63,7 +69,7 @@ namespace CuStr
 
         }
 
-#ifndef __U8stringUseChar8
+#ifndef CU_STR_USE_CHAR8
         operator std::filesystem::path() const
         {
             return std::filesystem::u8path(std::string_view{data(), size()});
@@ -149,7 +155,7 @@ namespace CuStr
                     if constexpr (std::is_same_v<U8String, T> || std::is_same_v<U8StringView, T>)
                     {
                         U8StringView sv(t);
-#ifdef __U8stringUseChar8
+#ifdef CU_STR_USE_CHAR8
                         return std::u8string_view{(const char8_t*)sv.data(), sv.length()};
 #else
                         return std::filesystem::u8path(std::string_view {sv.data(), sv.length()});
@@ -232,7 +238,7 @@ namespace CuStr
                 return str.wstring();
             }
         };
-#ifdef __U8stringUseChar8
+#ifdef CU_STR_USE_CHAR8
         template <>
         struct GetStrFunc<std::u8string>
         {
@@ -282,29 +288,29 @@ namespace CuStr
             return subcheck || _Detail::IsCString<T, CharType>::value;
         }
 
-#ifdef __U8stringUseChar8
-#define __Suit2(macro, func)          \
+#ifdef CU_STR_USE_CHAR8
+#define CuStr__Suit2(macro, func)          \
     macro(std::string, func);         \
     macro(std::wstring, func##W);     \
     macro(std::u8string, func##U8);   \
     macro(std::u16string, func##U16); \
     macro(std::u32string, func##U32)
 
-#define __Suit3(macro, src, func)          \
+#define CuStr__Suit3(macro, src, func)          \
     macro(src, std::string, func);         \
     macro(src, std::wstring, func##W);     \
     macro(src, std::u8string, func##U8);   \
     macro(src, std::u16string, func##U16); \
     macro(src, std::u32string, func##U32)
 #else
-#define __Suit2(macro, func)                               \
+#define CuStr__Suit2(macro, func)                               \
     macro(std::string, func);                              \
     macro(std::wstring, func##W);                          \
     macro(std::u16string, func##U16);                      \
     macro(std::u32string, func##U32);                      \
     macro(U8String, func##U8)
 
-#define __Suit3(macro, src, func)                                    \
+#define CuStr__Suit3(macro, src, func)                                    \
     macro(src, std::string, func);                                   \
     macro(src, std::wstring, func##W);                               \
     macro(src, std::u16string, func##U16);                           \
@@ -312,7 +318,7 @@ namespace CuStr
     macro(src, U8String, func##U8);
 #endif
 
-#define __Args1(src, type, func)            \
+#define CuStr__Args1(src, type, func)            \
     template <typename Str>                 \
     [[nodiscard]] type func(const Str &str) \
     {                                       \
@@ -328,7 +334,7 @@ namespace CuStr
     [[nodiscard]] constexpr bool IsChar16String() { return _Detail::IsTypeString<char16_t, T>(); }
     template <typename T>
     [[nodiscard]] constexpr bool IsChar32String() { return _Detail::IsTypeString<char32_t, T>(); }
-#ifdef __U8stringUseChar8
+#ifdef CU_STR_USE_CHAR8
     template <typename T>
     [[nodiscard]] constexpr bool IsChar8String()
     {
@@ -340,7 +346,7 @@ namespace CuStr
     [[nodiscard]] constexpr bool IsString()
     {
         return IsCharString<T>() || IsWCharString<T>() || IsChar16String<T>() || IsChar32String<T>()
-#ifdef __U8stringUseChar8
+#ifdef CU_STR_USE_CHAR8
                || IsChar8String<T>()
 #endif
             ;
@@ -365,7 +371,7 @@ namespace CuStr
         return _Detail::GetStrFunc<Ret>{}(buf);
     }
 
-    __Suit3(__Args1, ToUpperAs, ToUpper);
+    CuStr__Suit3(CuStr__Args1, ToUpperAs, ToUpper);
 
     template <typename Str>
     void Lower(Str &string)
@@ -384,11 +390,11 @@ namespace CuStr
         return _Detail::GetStrFunc<Ret>{}(buf);
     }
 
-    __Suit3(__Args1, ToLowerAs, ToLower)
+    CuStr__Suit3(CuStr__Args1, ToLowerAs, ToLower)
 #pragma endregion UpperLower
 
 #pragma region Pad
-#define __PadImpl(src, type, funcName)                                                                         \
+#define CuStr__PadImpl(src, type, funcName)                                                                         \
     template <typename Str>                                                                                    \
     [[nodiscard]] type funcName(const Str &str, const std::uint32_t width, const typename Str::value_type pad) \
     {                                                                                                          \
@@ -414,7 +420,7 @@ namespace CuStr
         return _Detail::GetStrFunc<Ret>{}(buf);
     }
 
-    __Suit3(__PadImpl, PadLeftAs, PadLeft);
+    CuStr__Suit3(CuStr__PadImpl, PadLeftAs, PadLeft);
 
     template <typename Str>
     void PadRightTo(Str &str, const std::uint32_t width, const typename Str::value_type pad)
@@ -435,7 +441,7 @@ namespace CuStr
         return _Detail::GetStrFunc<Ret>{}(buf);
     }
 
-    __Suit3(__PadImpl, PadRightAs, PadRight);
+    CuStr__Suit3(CuStr__PadImpl, PadRightAs, PadRight);
 #pragma endregion Pad
 
 #pragma region Appends
@@ -453,14 +459,14 @@ namespace CuStr
         return buf;
     }
 
-#define __AppendsImpl(type, func)                            \
+#define CuStr__AppendsImpl(type, func)                            \
     template <typename... Args>                              \
     [[nodiscard]] type func(Args &&...args)                  \
     {                                                        \
         return AppendsAs<type>(std::forward<Args>(args)...); \
     }
 
-    __Suit2(__AppendsImpl, Appends);
+    CuStr__Suit2(CuStr__AppendsImpl, Appends);
 #pragma endregion
 
 #pragma region Combine
@@ -473,15 +479,15 @@ namespace CuStr
         return buf.str();
     }
 
-#define __CombineImpl(type, func)                            \
+#define CuStr__CombineImpl(type, func)                            \
     template <typename... Args>                              \
     [[nodiscard]] type func(Args &&...args)                  \
     {                                                        \
         return CombineAs<type>(std::forward<Args>(args)...); \
     }
 
-    __CombineImpl(std::string, Combine);
-    __CombineImpl(std::wstring, CombineW);
+    CuStr__CombineImpl(std::string, Combine);
+    CuStr__CombineImpl(std::wstring, CombineW);
 #pragma endregion Combine
 
 #pragma region ToString
@@ -554,19 +560,19 @@ namespace CuStr
         return buf;
     }
 
-#define __JoinImpl(type, func)                              \
+#define CuStr__JoinImpl(type, func)                              \
     template <typename It, typename Str>                    \
     [[nodiscard]] type func(It beg, It end, const Str &seq) \
     {                                                       \
         return JoinAs<type>(beg, end, seq);                 \
     }
 
-    __Suit2(__JoinImpl, Join);
+    CuStr__Suit2(CuStr__JoinImpl, Join);
 
     namespace Views
     {
 
-#define __JoinViewsImpl(type, func)                              \
+#define CuStr__JoinViewsImpl(type, func)                              \
     template <std::ranges::range Rng, typename Str>                       \
     [[nodiscard]] type func(Rng rng, const Str &seq) \
     {                                                       \
@@ -574,7 +580,7 @@ namespace CuStr
     }
 
 #ifdef __cpp_lib_ranges
-        __Suit2(__JoinViewsImpl, Join);
+        CuStr__Suit2(CuStr__JoinViewsImpl, Join);
 #endif
     }
 #pragma endregion Join
@@ -652,14 +658,14 @@ namespace CuStr
         return buf;
     }
 
-#define __FormatImpl(type, func)                                    \
+#define CuStr__FormatImpl(type, func)                                    \
     template <typename FmtStr, typename... Args>                    \
     [[nodiscard]] type func(const FmtStr &fmtStr, Args &&...args)   \
     {                                                               \
         return FormatAs<type>(fmtStr, std::forward<Args>(args)...); \
     }
 
-    __Suit2(__FormatImpl, Format);
+    CuStr__Suit2(CuStr__FormatImpl, Format);
 #pragma endregion Format
 
 #pragma region Utf8
@@ -674,7 +680,7 @@ namespace CuStr
     [[nodiscard]] Str FromUtf8As(const std::string &utf8)
     {
         return _Detail::GetStrFunc<Str>{}(
-#ifdef __U8stringUseChar8
+#ifdef CU_STR_USE_CHAR8
             std::filesystem::path
 #else
             std::filesystem::u8path
@@ -682,13 +688,13 @@ namespace CuStr
             (utf8));
     }
 
-#define __FromUtf8Impl(type, func)                          \
+#define CuStr__FromUtf8Impl(type, func)                          \
     [[nodiscard]] inline type func(const std::string &utf8) \
     {                                                       \
         return FromUtf8As<type>(utf8);                      \
     }
 
-    __Suit2(__FromUtf8Impl, FromUtf8);
+    CuStr__Suit2(CuStr__FromUtf8Impl, FromUtf8);
 
     [[nodiscard]] inline U8StringViewType FromDirtyUtf8String(const std::string_view &str)
     {
@@ -700,7 +706,7 @@ namespace CuStr
         return {reinterpret_cast<const char *>(str.data()), str.length()};
     }
 
-#ifndef __U8stringUseChar8
+#ifndef CU_STR_USE_CHAR8
     // With -fno-char8_t, path::u8string() returns std::string.
     [[nodiscard]] inline std::string ToDirtyUtf8String(const std::string &str)
     {
@@ -724,8 +730,8 @@ namespace CuStr
     template <typename Str, typename OldStr, typename NewStr>
     void ReplaceTo(Str &str, const OldStr &oldStr, const NewStr &newStr)
     {
-        size_t i = Str::npos;
-        do
+        size_t i = 0;
+        while (true)
         {
             i = str.find(oldStr, i);
             if (i == Str::npos)
@@ -733,7 +739,7 @@ namespace CuStr
 
             str.replace(i, oldStr.length(), newStr);
             i += oldStr.length();
-        } while (i < str.length());
+        }
     }
 
     template <typename Ret, typename Str, typename OldStr, typename NewStr>
@@ -744,14 +750,14 @@ namespace CuStr
         return buf;
     }
 
-#define __ReplaceImpl(type, func)                                                       \
+#define CuStr__ReplaceImpl(type, func)                                                       \
     template <typename Str, typename OldStr, typename NewStr>                           \
     [[nodiscard]] type func(const Str &str, const OldStr &oldStr, const NewStr &newStr) \
     {                                                                                   \
         return ReplaceAs<type>(str, oldStr, newStr);                                    \
     }
 
-    __Suit2(__ReplaceImpl, Replace);
+    CuStr__Suit2(CuStr__ReplaceImpl, Replace);
 #pragma endregion Replace
 } // namespace String
 

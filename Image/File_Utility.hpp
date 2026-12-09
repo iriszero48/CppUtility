@@ -1,5 +1,10 @@
 #pragma once
 
+/**
+ * @file File_Utility.hpp
+ * @brief 图像扩展名与 @c ImageType 位标志映射，以及 @c IsPNG / @c IsJPEG 等判定辅助。
+ */
+
 #include <string_view>
 #include <bitset>
 #include <assert.h>
@@ -8,6 +13,7 @@
 
 namespace CuImg
 {
+    /** @brief 图像容器/格式位标志（可按扩展名组合，如 RAW|DNG）。 */
     enum ImageType : uint64_t
     {
         Unknown = 0,
@@ -44,138 +50,137 @@ namespace CuImg
         static auto ImageExtensions = []()
         {
             std::map<std::string, uint64_t, std::less<>> ret{};
-#define MakeExt(ext, type)            \
+#define CuImg__MakeExt(ext, type)            \
     {                                 \
         constexpr auto es = "." #ext; \
         assert(!ret.contains(es));    \
         ret[es] = ImageType::type;    \
     }
 
-            MakeExt(bmp, BMP);
-            MakeExt(dib, BMP);
+            CuImg__MakeExt(bmp, BMP);
+            CuImg__MakeExt(dib, BMP);
 
-            MakeExt(jpg, JPEG);
-            MakeExt(jpeg, JPEG);
-            MakeExt(jpe, JPEG);
-            MakeExt(jif, JPEG);
-            MakeExt(jfif, JPEG);
-            MakeExt(jfi, JPEG);
+            CuImg__MakeExt(jpg, JPEG);
+            CuImg__MakeExt(jpeg, JPEG);
+            CuImg__MakeExt(jpe, JPEG);
+            CuImg__MakeExt(jif, JPEG);
+            CuImg__MakeExt(jfif, JPEG);
+            CuImg__MakeExt(jfi, JPEG);
 
-            MakeExt(png, PNG);
+            CuImg__MakeExt(png, PNG);
 
-            MakeExt(tif, TIFF | RAW);
-            MakeExt(tiff, TIFF);
+            CuImg__MakeExt(tif, TIFF | RAW);
+            CuImg__MakeExt(tiff, TIFF);
 
-            MakeExt(gif, GIF);
+            CuImg__MakeExt(gif, GIF);
 
-            MakeExt(ico, ICO);
-            MakeExt(cur, ICO);
+            CuImg__MakeExt(ico, ICO);
+            CuImg__MakeExt(cur, ICO);
 
-            MakeExt(hdr, HDR);
+            CuImg__MakeExt(hdr, HDR);
 
-            MakeExt(tga, TGA);
-            MakeExt(icb, TGA);
-            MakeExt(vda, TGA);
-            MakeExt(vst, TGA);
+            CuImg__MakeExt(tga, TGA);
+            CuImg__MakeExt(icb, TGA);
+            CuImg__MakeExt(vda, TGA);
+            CuImg__MakeExt(vst, TGA);
 
-            MakeExt(jp2, JPEG2000);
-            MakeExt(j2k, JPEG2000);
-            MakeExt(jpf, JPEG2000);
-            MakeExt(jpm, JPEG2000);
-            MakeExt(jpg2, JPEG2000);
-            MakeExt(j2c, JPEG2000);
-            MakeExt(jpc, JPEG2000);
-            MakeExt(jpx, JPEG2000);
-            MakeExt(mj2, JPEG2000);
+            CuImg__MakeExt(jp2, JPEG2000);
+            CuImg__MakeExt(j2k, JPEG2000);
+            CuImg__MakeExt(jpf, JPEG2000);
+            CuImg__MakeExt(jpm, JPEG2000);
+            CuImg__MakeExt(jpg2, JPEG2000);
+            CuImg__MakeExt(j2c, JPEG2000);
+            CuImg__MakeExt(jpc, JPEG2000);
+            CuImg__MakeExt(jpx, JPEG2000);
+            CuImg__MakeExt(mj2, JPEG2000);
 
-            MakeExt(jxr, JPEG_XR);
+            CuImg__MakeExt(jxr, JPEG_XR);
 
-            MakeExt(hdp, WMP);
-            MakeExt(wdp, WMP);
+            CuImg__MakeExt(hdp, WMP);
+            CuImg__MakeExt(wdp, WMP);
 
-            MakeExt(dds, DDS);
+            CuImg__MakeExt(dds, DDS);
 
-            MakeExt(heif, HEIF);
-            MakeExt(heifs, HEIF);
+            CuImg__MakeExt(heif, HEIF);
+            CuImg__MakeExt(heifs, HEIF);
 
             // for hevc
-            // MakeExt(heic, HEIF);
-            // MakeExt(heics, HEIF);
+            // CuImg__MakeExt(heic, HEIF);
+            // CuImg__MakeExt(heics, HEIF);
 
             // for avc
-            // MakeExt(avci, HEIF | AVIF);
-            // MakeExt(avcs, HEIF | AVIF);
+            // CuImg__MakeExt(avci, HEIF | AVIF);
+            // CuImg__MakeExt(avcs, HEIF | AVIF);
 
-            MakeExt(dng, DNG | RAW);
+            CuImg__MakeExt(dng, DNG | RAW);
 
-            MakeExt(psd, PSD);
-            MakeExt(psb, PSD);
+            CuImg__MakeExt(psd, PSD);
+            CuImg__MakeExt(psb, PSD);
 
-            MakeExt(pic, PIC);
-            MakeExt(pict, PIC);
-            MakeExt(pct, PIC);
+            CuImg__MakeExt(pic, PIC);
+            CuImg__MakeExt(pict, PIC);
+            CuImg__MakeExt(pct, PIC);
 
-            MakeExt(ppm, PNM);
-            MakeExt(pgm, PNM);
-            MakeExt(pbm, PNM);
+            CuImg__MakeExt(ppm, PNM);
+            CuImg__MakeExt(pgm, PNM);
+            CuImg__MakeExt(pbm, PNM);
 
-            MakeExt(webp, WEBP);
+            CuImg__MakeExt(webp, WEBP);
 
-            MakeExt(avif, AVIF);
+            CuImg__MakeExt(avif, AVIF);
 
-            MakeExt(xbm, XBM);
+            CuImg__MakeExt(xbm, XBM);
 
-            MakeExt(xpm, XPM);
+            CuImg__MakeExt(xpm, XPM);
 
-            MakeExt(pcx, PCX);
+            CuImg__MakeExt(pcx, PCX);
 
-            MakeExt(ani, ANI);
+            CuImg__MakeExt(ani, ANI);
 
-            MakeExt(iff, IFF);
+            CuImg__MakeExt(iff, IFF);
 
-            MakeExt(3fr, RAW);
-            MakeExt(ari, RAW);
-            MakeExt(arw, RAW);
-            MakeExt(bay, RAW);
-            MakeExt(braw, RAW);
-            MakeExt(crw, RAW);
-            MakeExt(cr2, RAW);
-            MakeExt(cr3, RAW);
-            MakeExt(cap, RAW);
-            MakeExt(data, RAW);
-            MakeExt(dcs, RAW);
-            MakeExt(dcr, RAW);
-            MakeExt(drf, RAW);
-            MakeExt(eip, RAW);
-            MakeExt(erf, RAW);
-            MakeExt(fff, RAW);
-            MakeExt(gpr, RAW);
-            MakeExt(iiq, RAW);
-            MakeExt(k25, RAW);
-            MakeExt(kdc, RAW);
-            MakeExt(mdc, RAW);
-            MakeExt(mef, RAW);
-            MakeExt(mos, RAW);
-            MakeExt(mrw, RAW);
-            MakeExt(nef, RAW);
-            MakeExt(nrw, RAW);
-            MakeExt(obm, RAW);
-            MakeExt(orf, RAW);
-            MakeExt(pef, RAW);
-            MakeExt(ptx, RAW);
-            MakeExt(pxn, RAW);
-            MakeExt(r3d, RAW);
-            MakeExt(raf, RAW);
-            MakeExt(raw, RAW);
-            MakeExt(rwl, RAW);
-            MakeExt(rw2, RAW);
-            MakeExt(rwz, RAW);
-            MakeExt(sr2, RAW);
-            MakeExt(srf, RAW);
-            MakeExt(srw, RAW);
-            MakeExt(x3f, RAW);
+            CuImg__MakeExt(3fr, RAW);
+            CuImg__MakeExt(ari, RAW);
+            CuImg__MakeExt(arw, RAW);
+            CuImg__MakeExt(bay, RAW);
+            CuImg__MakeExt(braw, RAW);
+            CuImg__MakeExt(crw, RAW);
+            CuImg__MakeExt(cr2, RAW);
+            CuImg__MakeExt(cr3, RAW);
+            CuImg__MakeExt(cap, RAW);
+            CuImg__MakeExt(data, RAW);
+            CuImg__MakeExt(dcs, RAW);
+            CuImg__MakeExt(dcr, RAW);
+            CuImg__MakeExt(drf, RAW);
+            CuImg__MakeExt(eip, RAW);
+            CuImg__MakeExt(erf, RAW);
+            CuImg__MakeExt(fff, RAW);
+            CuImg__MakeExt(gpr, RAW);
+            CuImg__MakeExt(iiq, RAW);
+            CuImg__MakeExt(k25, RAW);
+            CuImg__MakeExt(kdc, RAW);
+            CuImg__MakeExt(mdc, RAW);
+            CuImg__MakeExt(mef, RAW);
+            CuImg__MakeExt(mos, RAW);
+            CuImg__MakeExt(mrw, RAW);
+            CuImg__MakeExt(nef, RAW);
+            CuImg__MakeExt(nrw, RAW);
+            CuImg__MakeExt(obm, RAW);
+            CuImg__MakeExt(orf, RAW);
+            CuImg__MakeExt(pef, RAW);
+            CuImg__MakeExt(ptx, RAW);
+            CuImg__MakeExt(pxn, RAW);
+            CuImg__MakeExt(r3d, RAW);
+            CuImg__MakeExt(raf, RAW);
+            CuImg__MakeExt(raw, RAW);
+            CuImg__MakeExt(rwl, RAW);
+            CuImg__MakeExt(rw2, RAW);
+            CuImg__MakeExt(rwz, RAW);
+            CuImg__MakeExt(sr2, RAW);
+            CuImg__MakeExt(srf, RAW);
+            CuImg__MakeExt(srw, RAW);
+            CuImg__MakeExt(x3f, RAW);
 
-#undef MakeExt
             return ret;
         }();
     }
@@ -227,37 +232,36 @@ namespace CuImg
         return Unknown;
     }
 
-#define MakeTypeQ(type)                                    \
+#define CuImg__MakeTypeQ(type)                                    \
     inline bool Is##type(const std::string_view &lowerExt) \
     {                                                      \
         return GuessType(lowerExt) & ImageType::type;      \
     }
 
-    MakeTypeQ(BMP);
-    MakeTypeQ(JPEG);
-    MakeTypeQ(PNG);
-    MakeTypeQ(TIFF);
-    MakeTypeQ(GIF);
-    MakeTypeQ(ICO);
-    MakeTypeQ(HDR);
-    MakeTypeQ(TGA);
-    MakeTypeQ(JPEG2000);
-    MakeTypeQ(JPEG_XR);
-    MakeTypeQ(WMP);
-    MakeTypeQ(DDS);
-    MakeTypeQ(HEIF);
-    MakeTypeQ(DNG);
-    MakeTypeQ(PSD);
-    MakeTypeQ(PIC);
-    MakeTypeQ(PNM);
-    MakeTypeQ(WEBP);
-    MakeTypeQ(AVIF);
-    MakeTypeQ(XBM);
-    MakeTypeQ(XPM);
-    MakeTypeQ(PCX);
-    MakeTypeQ(ANI);
-    MakeTypeQ(IFF);
-    MakeTypeQ(RAW);
+    CuImg__MakeTypeQ(BMP);
+    CuImg__MakeTypeQ(JPEG);
+    CuImg__MakeTypeQ(PNG);
+    CuImg__MakeTypeQ(TIFF);
+    CuImg__MakeTypeQ(GIF);
+    CuImg__MakeTypeQ(ICO);
+    CuImg__MakeTypeQ(HDR);
+    CuImg__MakeTypeQ(TGA);
+    CuImg__MakeTypeQ(JPEG2000);
+    CuImg__MakeTypeQ(JPEG_XR);
+    CuImg__MakeTypeQ(WMP);
+    CuImg__MakeTypeQ(DDS);
+    CuImg__MakeTypeQ(HEIF);
+    CuImg__MakeTypeQ(DNG);
+    CuImg__MakeTypeQ(PSD);
+    CuImg__MakeTypeQ(PIC);
+    CuImg__MakeTypeQ(PNM);
+    CuImg__MakeTypeQ(WEBP);
+    CuImg__MakeTypeQ(AVIF);
+    CuImg__MakeTypeQ(XBM);
+    CuImg__MakeTypeQ(XPM);
+    CuImg__MakeTypeQ(PCX);
+    CuImg__MakeTypeQ(ANI);
+    CuImg__MakeTypeQ(IFF);
+    CuImg__MakeTypeQ(RAW);
 
-#undef MakeTypeQ
 };

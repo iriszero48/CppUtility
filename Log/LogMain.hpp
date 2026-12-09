@@ -1,5 +1,10 @@
 #pragma once
 
+/**
+ * @file LogMain.hpp
+ * @brief 日志消息格式化与后台输出（控制台/文件）。
+ */
+
 #include "Log.hpp"
 #include "../Time/Time.hpp"
 #include "../StdIO/StdIO.hpp"
@@ -57,7 +62,7 @@ namespace CuLog
 
 			if (level <= ConsoleLogLevel)
 			{
-				SetForegroundColor(colorMap.at(level));
+				CuConsole::SetForegroundColor(colorMap.at(level));
 				CuConsole::WriteLine(CuStr::ToDirtyUtf8StringView(out));
 			}
 
@@ -77,27 +82,27 @@ namespace CuLog
 		}
 	}
 
-#define LogImpl(level, ...)\
+#define CuLog__Impl(level, ...)\
 	if((int)level <= (int)CuLog::Log.Level) CuLog::Log.Write<level>(\
 		std::chrono::system_clock::now(),\
 		std::this_thread::get_id(),\
 		std::string(CuUtil::String::Combine("[", CuUtil_Filename, ":", CuUtil_LineString "] [", __FUNCTION__ , "] ").data()),\
 		CuStr::FormatU8(__VA_ARGS__))
 
-    void Init()
+    inline void Init()
     {
         LogThread = std::thread(LogHandler);
     }
 
-    void End()
+    inline void End()
     {
-        LogImpl(CuLog::LogLevel::None, "Exit.");
+        CuLog__Impl(CuLog::LogLevel::None, "Exit.");
 		LogThread.join();
     }
 }
 
-#define LogErr(...) LogImpl(CuLog::LogLevel::Error, __VA_ARGS__)
-#define LogWarn(...) LogImpl(CuLog::LogLevel::Warn, __VA_ARGS__)
-#define LogInfo(...) LogImpl(CuLog::LogLevel::Info, __VA_ARGS__)
-#define LogVerb(...) LogImpl(CuLog::LogLevel::Verb, __VA_ARGS__)
-#define LogDebug(...) LogImpl(CuLog::LogLevel::Debug, __VA_ARGS__)
+#define CuLog_Err(...) CuLog__Impl(CuLog::LogLevel::Error, __VA_ARGS__)
+#define CuLog_Warn(...) CuLog__Impl(CuLog::LogLevel::Warn, __VA_ARGS__)
+#define CuLog_Info(...) CuLog__Impl(CuLog::LogLevel::Info, __VA_ARGS__)
+#define CuLog_Verb(...) CuLog__Impl(CuLog::LogLevel::Verb, __VA_ARGS__)
+#define CuLog_Debug(...) CuLog__Impl(CuLog::LogLevel::Debug, __VA_ARGS__)

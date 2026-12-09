@@ -1,6 +1,16 @@
 #pragma once
 
+/**
+ * @file Video.hpp
+ * @brief 基于 FFmpeg 的音视频编解码（命名空间 @c CuVid ：@c AV / Decoder/Encoder 等）。
+ *
+ * @par 依赖
+ * - 需链接 libavdevice / libav* / swscale / swresample。
+ * - 与图像模块联用时可配合 @c CU_IMG_HAS_FFMPEG 。
+ */
+
 #include <cstdint>
+#include <cstring>
 #include <filesystem>
 #include <utility>
 #include <vector>
@@ -11,6 +21,8 @@
 #include <type_traits>
 #include <thread>
 #include <span>
+#include <optional>
+#include <initializer_list>
 
 extern "C"
 {
@@ -23,8 +35,7 @@ extern "C"
 #include <libswresample/swresample.h>
 }
 
-#include "../Image/Image.hpp"
-#include "../Image/Convert.hpp"
+#include "../Image/Color.hpp"
 #include "../String/String.hpp"
 #include "../Convert/Convert.hpp"
 #include "../Log/LogLevel.hpp"
@@ -34,8 +45,8 @@ namespace CuVid
 {
     CuExcept_MakeException(Exception, CuExcept, U8Exception);
     
-#define Except(...) Exception(CuStr::FormatU8(__VA_ARGS__))
-#define ThrowEx(...) throw Except(__VA_ARGS__)
+#define CuVid__Except(...) Exception(CuStr::FormatU8(__VA_ARGS__))
+#define CuVid__ThrowEx(...) throw CuVid__Except(__VA_ARGS__)
 
     namespace Detail
     {
@@ -50,12 +61,17 @@ namespace CuVid
                     return &str[i + 1];
             return str;
         }
+    }
 
-        namespace AV
-        {
+    namespace AV
+    {
             [[maybe_unused]] static bool Inited = []()
             {
+#if defined(LIBAVDEVICE_VERSION_MAJOR) && (LIBAVDEVICE_VERSION_MAJOR < 60)
                 avdevice_register_all();
+#elif defined(FF_API_NEXT)
+                avdevice_register_all();
+#endif
                 return true;
             }();
 
@@ -68,30 +84,30 @@ namespace CuVid
                 return std::string(buf);
             }
 
-#define FF_API_LESS_0(api, ...)                    \
+#define CuVid__FfApiLess0(api, ...)                    \
     const auto ret = api(__VA_ARGS__);             \
     if (ret < 0)                                   \
-        ThrowEx("[" #api "] {}", AvStrError(ret)); \
+        CuVid__ThrowEx("[" #api "] {}", AvStrError(ret)); \
     return ret
 
-#define FF_API_EQ_NULL(api, tip, behavior, ...)                \
+#define CuVid__FfApiEqNull(api, tip, behavior, ...)                \
     const auto ctx = api(__VA_ARGS__);                         \
     if (ctx == nullptr)                                        \
-        ThrowEx("[" #api "] the " tip " cannot be " behavior); \
+        CuVid__ThrowEx("[" #api "] the " tip " cannot be " behavior); \
     return ctx
 
-#define FF_API_EQ_NULL_ALLOC(api, tip, ...) FF_API_EQ_NULL(api, tip, "allocated", __VA_ARGS__)
+#define CuVid__FfApiEqNullAlloc(api, tip, ...) CuVid__FfApiEqNull(api, tip, "allocated", __VA_ARGS__)
 
             inline int AvformatOpenInput(AVFormatContext **ps, const char *url, const AVInputFormat *fmt, AVDictionary **options)
             {
-                FF_API_LESS_0(avformat_open_input, ps, url, fmt, options);
+                CuVid__FfApiLess0(avformat_open_input, ps, url, fmt, options);
             }
 
             inline const AVInputFormat *AvFindInputFormat(const char *short_name)
             {
                 const auto *fmt = av_find_input_format(short_name);
                 if (fmt == nullptr)
-                    ThrowEx("[av_find_input_format] the format<", short_name, "> cannot be find");
+                    CuVid__ThrowEx("[av_find_input_format] the format<", short_name, "> cannot be find");
                 return fmt;
             }
 
@@ -108,17 +124,17 @@ namespace CuVid
                     uint8_t *buf, int buf_size),
                 int64_t (*seek)(void *opaque, int64_t offset, int whence))
             {
-                FF_API_EQ_NULL_ALLOC(avio_alloc_context, "AVIO", buffer, buffer_size, write_flag, opaque, read_packet, write_packet, seek);
+                CuVid__FfApiEqNullAlloc(avio_alloc_context, "AVIO", buffer, buffer_size, write_flag, opaque, read_packet, write_packet, seek);
             }
 
             inline void *AvMalloc(size_t size)
             {
-                FF_API_EQ_NULL_ALLOC(av_malloc, "buffer", size);
+                CuVid__FfApiEqNullAlloc(av_malloc, "buffer", size);
             }
 
             inline AVFormatContext *AvformatAllocContext()
             {
-                FF_API_EQ_NULL_ALLOC(avformat_alloc_context, "AVFormat");
+                CuVid__FfApiEqNullAlloc(avformat_alloc_context, "AVFormat");
             }
 
             inline void AvformatCloseInput(AVFormatContext **s)
@@ -128,7 +144,7 @@ namespace CuVid
 
             inline int AvformatFindStreamInfo(AVFormatContext *ic, AVDictionary **options)
             {
-                FF_API_LESS_0(avformat_find_stream_info, ic, options);
+                CuVid__FfApiLess0(avformat_find_stream_info, ic, options);
             }
 
             inline int AvFindBestStream(AVFormatContext *ic,
@@ -140,24 +156,24 @@ namespace CuVid
             {
                 const auto ret = av_find_best_stream(ic, type, wanted_stream_nb, related_stream, decoder_ret, flags);
                 if (ret < 0)
-                    ThrowEx("[av_find_best_stream] {}", AvStrError(ret));
+                    CuVid__ThrowEx("[av_find_best_stream] {}", AvStrError(ret));
                 return ret;
             }
 
             inline AVCodecContext *AvcodecAllocContext3(const AVCodec *codec)
             {
-                FF_API_EQ_NULL_ALLOC(avcodec_alloc_context3, "AVCodec", codec);
+                CuVid__FfApiEqNullAlloc(avcodec_alloc_context3, "AVCodec", codec);
             }
 
             inline int AvcodecParametersToContext(AVCodecContext *codec,
                                                   const AVCodecParameters *par)
             {
-                FF_API_LESS_0(avcodec_parameters_to_context, codec, par);
+                CuVid__FfApiLess0(avcodec_parameters_to_context, codec, par);
             }
 
             inline int AvcodecOpen2(AVCodecContext *avctx, const AVCodec *codec, AVDictionary **options)
             {
-                FF_API_LESS_0(avcodec_open2, avctx, codec, options);
+                CuVid__FfApiLess0(avcodec_open2, avctx, codec, options);
             }
 
             inline struct SwsContext *SwsGetCachedContext(struct SwsContext *context,
@@ -166,58 +182,58 @@ namespace CuVid
                                                           int flags, SwsFilter *srcFilter,
                                                           SwsFilter *dstFilter, const double *param)
             {
-                FF_API_EQ_NULL_ALLOC(sws_getCachedContext, "SWS", context, srcW, srcH, srcFormat, dstW, dstH, dstFormat, flags, srcFilter, dstFilter, param);
+                CuVid__FfApiEqNullAlloc(sws_getCachedContext, "SWS", context, srcW, srcH, srcFormat, dstW, dstH, dstFormat, flags, srcFilter, dstFilter, param);
             }
 
             inline AVFrame *AvFrameAlloc()
             {
-                FF_API_EQ_NULL_ALLOC(av_frame_alloc, "AVFrame", );
+                CuVid__FfApiEqNullAlloc(av_frame_alloc, "AVFrame", );
             }
 
             inline int AvImageGetBufferSize(enum AVPixelFormat pix_fmt, int width, int height, int align)
             {
-                FF_API_LESS_0(av_image_get_buffer_size, pix_fmt, width, height, align);
+                CuVid__FfApiLess0(av_image_get_buffer_size, pix_fmt, width, height, align);
             }
 
             inline int AvImageFillArrays(uint8_t *dst_data[4], int dst_linesize[4],
                                          const uint8_t *src, enum AVPixelFormat pix_fmt, int width, int height, int align)
             {
-                FF_API_LESS_0(av_image_fill_arrays, dst_data, dst_linesize, src, pix_fmt, width, height, align);
+                CuVid__FfApiLess0(av_image_fill_arrays, dst_data, dst_linesize, src, pix_fmt, width, height, align);
             }
 
             inline AVPacket *AvPacketAlloc()
             {
-                FF_API_EQ_NULL_ALLOC(av_packet_alloc, "AVPacket");
+                CuVid__FfApiEqNullAlloc(av_packet_alloc, "AVPacket");
             }
 
             inline int AvcodecSendPacket(AVCodecContext *avctx, const AVPacket *avpkt)
             {
-                FF_API_LESS_0(avcodec_send_packet, avctx, avpkt);
+                CuVid__FfApiLess0(avcodec_send_packet, avctx, avpkt);
             }
 
             inline int SwsGetColorspaceDetails(struct SwsContext *c, const int inv_table[4],
                                                int srcRange, const int table[4], int dstRange,
                                                int brightness, int contrast, int saturation)
             {
-                FF_API_LESS_0(sws_setColorspaceDetails, c, inv_table, srcRange, table, dstRange, brightness, contrast, saturation);
+                CuVid__FfApiLess0(sws_setColorspaceDetails, c, inv_table, srcRange, table, dstRange, brightness, contrast, saturation);
             }
 
             inline int AvReadFrame(AVFormatContext *s, AVPacket *pkt)
             {
-                FF_API_LESS_0(av_read_frame, s, pkt);
+                CuVid__FfApiLess0(av_read_frame, s, pkt);
             }
 
             inline int AvformatAllocOutputContext2(AVFormatContext **ctx, const AVOutputFormat *oformat,
                                                    const char *format_name, const char *filename)
             {
-                FF_API_LESS_0(avformat_alloc_output_context2, ctx, oformat, format_name, filename);
+                CuVid__FfApiLess0(avformat_alloc_output_context2, ctx, oformat, format_name, filename);
             }
 
             inline const AVCodec *AvcodecFindEncoder(enum AVCodecID id)
             {
                 const auto ctx = avcodec_find_encoder(id);
                 if (ctx == nullptr)
-                    ThrowEx("[avcodec_find_encoder] the encoder<{}> cannot be find", avcodec_get_name(id));
+                    CuVid__ThrowEx("[avcodec_find_encoder] the encoder<{}> cannot be find", avcodec_get_name(id));
                 return ctx;
             }
 
@@ -225,128 +241,133 @@ namespace CuVid
             {
                 const auto ctx = avcodec_find_encoder_by_name(name);
                 if (ctx == nullptr)
-                    ThrowEx("[avcodec_find_encoder_by_name] the encoder<{}> cannot be find", name);
+                    CuVid__ThrowEx("[avcodec_find_encoder_by_name] the encoder<{}> cannot be find", name);
                 return ctx;
             }
 
             inline AVStream *AvformatNewStream(AVFormatContext *s, const AVCodec *c)
             {
-                FF_API_EQ_NULL_ALLOC(avformat_new_stream, "Stream", s, c);
+                CuVid__FfApiEqNullAlloc(avformat_new_stream, "Stream", s, c);
             }
 
             inline int AvChannelLayoutCopy(AVChannelLayout *dst, const AVChannelLayout *src)
             {
-                FF_API_LESS_0(av_channel_layout_copy, dst, src);
+                CuVid__FfApiLess0(av_channel_layout_copy, dst, src);
             }
 
             inline int AvDictCopy(AVDictionary **dst, const AVDictionary *src, int flags)
             {
-                FF_API_LESS_0(av_dict_copy, dst, src, flags);
+                CuVid__FfApiLess0(av_dict_copy, dst, src, flags);
             }
 
             inline int AvFrameGetBuffer(AVFrame *frame, int align)
             {
-                FF_API_LESS_0(av_frame_get_buffer, frame, align);
+                CuVid__FfApiLess0(av_frame_get_buffer, frame, align);
             }
 
             inline int AvcodecParametersFromContext(AVCodecParameters *par,
                                                     const AVCodecContext *codec)
             {
-                FF_API_LESS_0(avcodec_parameters_from_context, par, codec);
+                CuVid__FfApiLess0(avcodec_parameters_from_context, par, codec);
             }
 
             inline int AvioOpen(AVIOContext **s, const char *url, int flags)
             {
-                FF_API_LESS_0(avio_open, s, url, flags);
+                CuVid__FfApiLess0(avio_open, s, url, flags);
             }
 
             inline int AvioOpen2(AVIOContext **s, const char *url, int flags, const AVIOInterruptCB *int_cb, AVDictionary **options)
             {
-                FF_API_LESS_0(avio_open2, s, url, flags, int_cb, options);
+                CuVid__FfApiLess0(avio_open2, s, url, flags, int_cb, options);
             }
 
             inline int AvformatWriteHeader(AVFormatContext *s, AVDictionary **options)
             {
-                FF_API_LESS_0(avformat_write_header, s, options);
+                CuVid__FfApiLess0(avformat_write_header, s, options);
             }
 
             inline int AvWriteTrailer(AVFormatContext *s)
             {
-                FF_API_LESS_0(av_write_trailer, s);
+                CuVid__FfApiLess0(av_write_trailer, s);
             }
 
             inline int AvcodecSendFrame(AVCodecContext *avctx, const AVFrame *frame)
             {
-                FF_API_LESS_0(avcodec_send_frame, avctx, frame);
+                CuVid__FfApiLess0(avcodec_send_frame, avctx, frame);
             }
 
             inline int AvFrameMakeWritable(AVFrame *frame)
             {
-                FF_API_LESS_0(av_frame_make_writable, frame);
+                CuVid__FfApiLess0(av_frame_make_writable, frame);
             }
 
             inline int AvcodecReceivePacket(AVCodecContext *avctx, AVPacket *avpkt)
             {
-                FF_API_LESS_0(avcodec_receive_packet, avctx, avpkt);
+                CuVid__FfApiLess0(avcodec_receive_packet, avctx, avpkt);
             }
 
             inline int AvInterleavedWriteFrame(AVFormatContext *s, AVPacket *pkt)
             {
-                FF_API_LESS_0(av_interleaved_write_frame, s, pkt);
+                CuVid__FfApiLess0(av_interleaved_write_frame, s, pkt);
             }
 
             inline int AvDictSet(AVDictionary **pm, const char *key, const char *value, const int flags)
             {
-                FF_API_LESS_0(av_dict_set, pm, key, value, flags);
+                CuVid__FfApiLess0(av_dict_set, pm, key, value, flags);
             }
 
             inline int AvDictSetInt(AVDictionary **pm, const char *key, int64_t value, int flags)
             {
-                FF_API_LESS_0(av_dict_set_int, pm, key, value, flags);
+                CuVid__FfApiLess0(av_dict_set_int, pm, key, value, flags);
+            }
+
+            inline AVDictionaryEntry *AvDictGet(AVDictionary *dict, const char *key, const AVDictionaryEntry *prev, const int flags)
+            {
+                return av_dict_get(dict, key, prev, flags);
             }
 
             class MemoryStream
             {
             public:
                 MemoryStream() = delete;
-                MemoryStream(const uint8_t *data, const uint64_t size, const bool keep = false) : size(size), keep(keep)
+                MemoryStream(const uint8_t *data, const uint64_t size, const bool keep = false) : size_(size), keep_(keep)
                 {
                     if (keep)
                     {
                         auto *newData = new uint8_t[size];
                         std::copy_n(data, size, newData);
-                        this->data = newData;
+                        this->data_ = newData;
                     }
                     else
                     {
-                        this->data = data;
+                        this->data_ = data;
                     }
                 }
 
                 MemoryStream(const MemoryStream &ms)
                 {
-                    this->size = ms.size;
-                    if (ms.keep)
+                    this->size_ = ms.size_;
+                    if (ms.keep_)
                     {
-                        auto *newData = new uint8_t[this->size];
-                        std::copy_n(ms.data, ms.size, newData);
-                        this->data = newData;
+                        auto *newData = new uint8_t[this->size_];
+                        std::copy_n(ms.data_, ms.size_, newData);
+                        this->data_ = newData;
                     }
                     else
                     {
-                        this->data = ms.data;
+                        this->data_ = ms.data_;
                     }
-                    this->keep = ms.keep;
-                    this->index = ms.index;
+                    this->keep_ = ms.keep_;
+                    this->index_ = ms.index_;
                 }
 
                 MemoryStream(MemoryStream &&ms) noexcept
                 {
-                    this->size = ms.size;
-                    this->data = ms.data;
-                    ms.data = nullptr;
-                    this->keep = ms.keep;
-                    this->index = ms.index;
+                    this->size_ = ms.size_;
+                    this->data_ = ms.data_;
+                    ms.data_ = nullptr;
+                    this->keep_ = ms.keep_;
+                    this->index_ = ms.index_;
                 }
 
                 MemoryStream &operator=(const MemoryStream &ms)
@@ -354,19 +375,19 @@ namespace CuVid
                     if (this == &ms)
                         return *this;
 
-                    this->size = ms.size;
-                    if (ms.keep)
+                    this->size_ = ms.size_;
+                    if (ms.keep_)
                     {
-                        auto *newData = new uint8_t[this->size];
-                        std::copy_n(ms.data, ms.size, newData);
-                        this->data = newData;
+                        auto *newData = new uint8_t[this->size_];
+                        std::copy_n(ms.data_, ms.size_, newData);
+                        this->data_ = newData;
                     }
                     else
                     {
-                        this->data = ms.data;
+                        this->data_ = ms.data_;
                     }
-                    this->keep = ms.keep;
-                    this->index = ms.index;
+                    this->keep_ = ms.keep_;
+                    this->index_ = ms.index_;
                     return *this;
                 }
 
@@ -375,42 +396,42 @@ namespace CuVid
                     if (this == &ms)
                         return *this;
 
-                    this->size = ms.size;
-                    this->data = ms.data;
-                    ms.data = nullptr;
-                    this->keep = ms.keep;
-                    this->index = ms.index;
+                    this->size_ = ms.size_;
+                    this->data_ = ms.data_;
+                    ms.data_ = nullptr;
+                    this->keep_ = ms.keep_;
+                    this->index_ = ms.index_;
                     return *this;
                 }
 
                 ~MemoryStream()
                 {
-                    if (keep)
-                        delete[] data;
+                    if (keep_)
+                        delete[] data_;
                 }
 
                 [[nodiscard]] uint64_t Size() const
                 {
-                    return size;
+                    return size_;
                 }
 
                 int Read(unsigned char *buf, const int bufSize)
                 {
                     if (bufSize < 0)
                         return bufSize;
-                    if (index >= size)
+                    if (index_ >= size_)
                         return AVERROR_EOF;
 
-                    if (index + bufSize >= size)
+                    if (index_ + bufSize >= size_)
                     {
-                        const auto n = size - index;
-                        std::copy_n(data + index, n, buf);
-                        index += n;
+                        const auto n = size_ - index_;
+                        std::copy_n(data_ + index_, n, buf);
+                        index_ += n;
                         return static_cast<int>(n);
                     }
 
-                    std::copy_n(data + index, bufSize, buf);
-                    index += bufSize;
+                    std::copy_n(data_ + index_, bufSize, buf);
+                    index_ += bufSize;
                     return bufSize;
                 }
 
@@ -420,35 +441,35 @@ namespace CuVid
                     {
                         if (offset < 0)
                             return -1;
-                        index = offset;
+                        index_ = offset;
                     }
                     else if (whence == SEEK_CUR)
                     {
-                        index += offset;
+                        index_ += offset;
                     }
                     else if (whence == SEEK_END)
                     {
                         if (offset > 0)
                             return -1;
-                        index = size + offset;
+                        index_ = size_ + offset;
                     }
                     else
                     {
-                        ThrowEx("Seek fail");
+                        CuVid__ThrowEx("Seek fail");
                     }
                     return 0;
                 }
 
             private:
-                const uint8_t *data;
-                uint64_t size;
-                bool keep;
-                uint64_t index = 0;
+                const uint8_t *data_;
+                uint64_t size_;
+                bool keep_;
+                uint64_t index_ = 0;
             };
 
             class MemoryStreamIoContext
             {
-                static constexpr auto BufferSize = 4096;
+                static constexpr auto bufferSize_ = 4096;
 
             public:
                 MemoryStreamIoContext(MemoryStreamIoContext const &) = delete;
@@ -456,26 +477,26 @@ namespace CuVid
                 MemoryStreamIoContext(MemoryStreamIoContext &&) = delete;
                 MemoryStreamIoContext &operator=(MemoryStreamIoContext &&) = delete;
 
-                MemoryStreamIoContext(MemoryStream inputStream) : inputStream(std::move(inputStream)),
-                                                                  buffer(static_cast<unsigned char *>(AvMalloc(BufferSize))),
-                                                                  ctx(AvioAllocContext(buffer, BufferSize, 0, this,
+                MemoryStreamIoContext(MemoryStream inputStream) : inputStream_(std::move(inputStream)),
+                                                                  buffer_(static_cast<unsigned char *>(AvMalloc(bufferSize_))),
+                                                                  ctx_(AvioAllocContext(buffer_, bufferSize_, 0, this,
                                                                                        &MemoryStreamIoContext::Read, nullptr, &MemoryStreamIoContext::Seek)) {}
 
                 ~MemoryStreamIoContext()
                 {
-                    av_free(ctx);
+                    av_free(ctx_);
                 }
 
                 void ResetInnerContext()
                 {
-                    ctx = nullptr;
-                    buffer = nullptr;
+                    ctx_ = nullptr;
+                    buffer_ = nullptr;
                 }
 
                 static int Read(void *opaque, unsigned char *buf, const int bufSize)
                 {
                     auto h = static_cast<MemoryStreamIoContext *>(opaque);
-                    return h->inputStream.Read(buf, bufSize);
+                    return h->inputStream_.Read(buf, bufSize);
                 }
 
                 static int64_t Seek(void *opaque, const int64_t offset, const int whence)
@@ -483,27 +504,51 @@ namespace CuVid
                     auto h = static_cast<MemoryStreamIoContext *>(opaque);
 
                     if (0x10000 == whence)
-                        return h->inputStream.Size();
+                        return h->inputStream_.Size();
 
-                    return h->inputStream.Seek(offset, whence);
+                    return h->inputStream_.Seek(offset, whence);
                 }
 
                 [[nodiscard]] AVIOContext *GetAvio() const
                 {
-                    return ctx;
+                    return ctx_;
                 }
 
             private:
-                MemoryStream inputStream;
-                unsigned char *buffer = nullptr;
-                AVIOContext *ctx = nullptr;
+                MemoryStream inputStream_;
+                unsigned char *buffer_ = nullptr;
+                AVIOContext *ctx_ = nullptr;
             };
-        }
     }
 
     using U8String = decltype(std::filesystem::path{}.u8string());
     using U8StringView = std::basic_string_view<U8String::value_type>;
     using CodecParamType = std::variant<AVCodecID, U8String>;
+
+    namespace AV
+    {
+        inline std::optional<U8String> DictGetU8(AVDictionary *dict, const char *key)
+        {
+            if (!dict || !key)
+                return std::nullopt;
+            if (const auto *entry = AvDictGet(dict, key, nullptr, 0); entry && entry->value && entry->value[0])
+            {
+                using Ch = U8String::value_type;
+                return U8String(reinterpret_cast<const Ch *>(entry->value));
+            }
+            return std::nullopt;
+        }
+
+        inline std::optional<U8String> DictGetFirstU8(AVDictionary *dict, std::initializer_list<const char *> keys)
+        {
+            for (const auto *key : keys)
+            {
+                if (auto v = DictGetU8(dict, key))
+                    return v;
+            }
+            return std::nullopt;
+        }
+    }
 
     namespace Detail
     {
@@ -622,7 +667,7 @@ namespace CuVid
 
         FlagDictionary &Set(const U8StringView &key, const U8StringView &value)
         {
-            Detail::AV::AvDictSet(&Dict, (const char *)key.data(), (const char *)value.data(), 0);
+            AV::AvDictSet(&Dict, (const char *)key.data(), (const char *)value.data(), 0);
             return *this;
         }
 
@@ -630,6 +675,16 @@ namespace CuVid
         {
             av_dict_set_int(&Dict, (const char *)key.data(), value, 0);
             return *this;
+        }
+
+        [[nodiscard]] std::optional<U8String> Get(const char *key) const
+        {
+            return AV::DictGetU8(Dict, key);
+        }
+
+        [[nodiscard]] std::optional<U8String> GetFirst(std::initializer_list<const char *> keys) const
+        {
+            return AV::DictGetFirstU8(Dict, keys);
         }
     };
 
@@ -642,6 +697,19 @@ namespace CuVid
         StreamTypeData = (1 << 3),
     };
 
+    /// Plane view over decoded/encoded pixels; depends only on CuColor `T`, not CuImg::Image.
+    template <typename T>
+    struct FrameView
+    {
+        using Type = T;
+
+        void *Data = nullptr;
+        size_t Size = 0;
+        size_t Linesize = 0;
+        size_t Width = 0;
+        size_t Height = 0;
+    };
+
     template <typename Tc = CuImg::CuRGBA>
     class Decoder
     {
@@ -649,7 +717,7 @@ namespace CuVid
         using T = Tc;
 
     public:
-        using VideoFrameType = CuImg::Image<T, CuImg::Backend::Ref>;
+        using VideoFrameType = FrameView<T>;
         using AudioFrameType = std::vector<uint8_t>;
 
     private:
@@ -670,9 +738,9 @@ namespace CuVid
             bool FileEof = false;
             bool Eof = false;
 
-            Detail::AV::MemoryStream *ms;
-            Detail::AV::MemoryStreamIoContext *privCtx;
-        } Ctx{};
+            AV::MemoryStream *ms;
+            AV::MemoryStreamIoContext *privCtx;
+        } ctx_{};
 
     public:
         struct DecoderConfig
@@ -711,9 +779,9 @@ namespace CuVid
         Decoder(const Decoder &) = delete;
         Decoder(Decoder &&dec) noexcept
         {
-            Ctx = std::move(dec.Ctx);
+            ctx_ = std::move(dec.ctx_);
             Config = std::move(dec.Config);
-            dec.Ctx = {};
+            dec.ctx_ = {};
             dec.Config = {};
         }
 
@@ -721,17 +789,17 @@ namespace CuVid
         Decoder &operator=(Decoder &&dec) noexcept
         {
             Reset();
-            Ctx = std::move(dec.Ctx);
+            ctx_ = std::move(dec.ctx_);
             Config = std::move(dec.Config);
-            dec.Ctx = {};
+            dec.ctx_ = {};
             dec.Config = {};
             return *this;
         }
 
-        AVFormatContext *GetFormatContext() const { return Ctx.fmtCtx; }
-        AVCodecContext *GetVideoCodecContext() const { return Ctx.videoCtx; }
-        AVFrame *GetCurrentFrame() const { return Ctx.frame; }
-        AVPacket *GetCurrentPacket() const { return Ctx.pkt; }
+        AVFormatContext *GetFormatContext() const { return ctx_.fmtCtx; }
+        AVCodecContext *GetVideoCodecContext() const { return ctx_.videoCtx; }
+        AVFrame *GetCurrentFrame() const { return ctx_.frame; }
+        AVPacket *GetCurrentPacket() const { return ctx_.pkt; }
 
         void LoadFile()
         {
@@ -745,19 +813,21 @@ namespace CuVid
                                   },
                                   [&](typename DecoderConfig::MemoryFile &file)
                                   {
-                                      Ctx.ms = new AV::MemoryStream(file.data(), file.size_bytes(), false);
-                                      Ctx.privCtx = new AV::MemoryStreamIoContext(*Ctx.ms);
-
-                                      Ctx.fmtCtx->pb = Ctx.privCtx->GetAvio();
+                                      ctx_.ms = new AV::MemoryStream(file.data(), file.size_bytes(), false);
+                                      ctx_.privCtx = new AV::MemoryStreamIoContext(*ctx_.ms);
+                                      ctx_.fmtCtx = avformat_alloc_context();
+                                      if (!ctx_.fmtCtx)
+                                          CuVid__ThrowEx("avformat_alloc_context failed");
+                                      ctx_.fmtCtx->pb = ctx_.privCtx->GetAvio();
                                   }},
                        Config.Input);
 
             AV::AvformatOpenInput(
-                &Ctx.fmtCtx,
+                &ctx_.fmtCtx,
                 url ? reinterpret_cast<const char *>(url->c_str()) : nullptr,
                 Config.FormatName ? AV::AvFindInputFormat(GetCString(*Config.FormatName)) : nullptr,
                 Config.Options.Clone().AddressOf());
-            AV::AvformatFindStreamInfo(Ctx.fmtCtx, nullptr);
+            AV::AvformatFindStreamInfo(ctx_.fmtCtx, nullptr);
         }
 
         void FindStream()
@@ -766,52 +836,52 @@ namespace CuVid
 
             if (Config.DecodeType & StreamTypeVideo)
             {
-                Config.VideoIndex = OpenCodecContext(&Ctx.videoCtx, Ctx.fmtCtx, AVMEDIA_TYPE_VIDEO, Config.VideoIndex);
+                Config.VideoIndex = openCodecContext(&ctx_.videoCtx, ctx_.fmtCtx, AVMEDIA_TYPE_VIDEO, Config.VideoIndex);
             }
 
             if (Config.DecodeType & StreamTypeAudio)
             {
-                Config.AudioIndex = OpenCodecContext(&Ctx.audioCtx, Ctx.fmtCtx, AVMEDIA_TYPE_AUDIO, Config.AudioIndex);
+                Config.AudioIndex = openCodecContext(&ctx_.audioCtx, ctx_.fmtCtx, AVMEDIA_TYPE_AUDIO, Config.AudioIndex);
             }
 
-            Ctx.pkt = AV::AvPacketAlloc();
-            Ctx.frame = AV::AvFrameAlloc();
-            Ctx.frameBuf = AV::AvFrameAlloc();
+            ctx_.pkt = AV::AvPacketAlloc();
+            ctx_.frame = AV::AvFrameAlloc();
+            ctx_.frameBuf = AV::AvFrameAlloc();
         }
 
         bool TrySendFrame()
         {
             using namespace Detail;
 
-            int ret = av_read_frame(Ctx.fmtCtx, Ctx.pkt);
+            int ret = av_read_frame(ctx_.fmtCtx, ctx_.pkt);
             if (ret == AVERROR_EOF)
             {
-                Ctx.FileEof = true;
+                ctx_.FileEof = true;
             }
             else if (ret < 0)
             {
-                ThrowEx("[av_read_frame] {}", AV::AvStrError(ret));
+                CuVid__ThrowEx("[av_read_frame] {}", AV::AvStrError(ret));
             }
 
-            Ctx.currentCodecCtx = nullptr;
-            if (Ctx.pkt->stream_index == Config.VideoIndex)
-                Ctx.currentCodecCtx = Ctx.videoCtx;
-            else if (Ctx.pkt->stream_index == Config.AudioIndex)
-                Ctx.currentCodecCtx = Ctx.audioCtx;
+            ctx_.currentCodecCtx = nullptr;
+            if (ctx_.pkt->stream_index == Config.VideoIndex)
+                ctx_.currentCodecCtx = ctx_.videoCtx;
+            else if (ctx_.pkt->stream_index == Config.AudioIndex)
+                ctx_.currentCodecCtx = ctx_.audioCtx;
 
-            if (Ctx.currentCodecCtx)
+            if (ctx_.currentCodecCtx)
             {
-                AV::AvcodecSendPacket(Ctx.currentCodecCtx, Ctx.FileEof ? nullptr : Ctx.pkt);
+                AV::AvcodecSendPacket(ctx_.currentCodecCtx, ctx_.FileEof ? nullptr : ctx_.pkt);
                 return true;
             }
 
-            av_packet_unref(Ctx.pkt);
+            av_packet_unref(ctx_.pkt);
             return false;
         }
 
         void SendFrame()
         {
-            while (!TrySendFrame() && !Ctx.FileEof)
+            while (!TrySendFrame() && !ctx_.FileEof)
             {
             }
         }
@@ -822,66 +892,79 @@ namespace CuVid
 
             StreamType result = StreamTypeNone;
 
-            if (Ctx.currentCodecCtx)
+            if (ctx_.currentCodecCtx)
             {
-                auto ret = avcodec_receive_frame(Ctx.currentCodecCtx, Ctx.frame);
+                auto ret = avcodec_receive_frame(ctx_.currentCodecCtx, ctx_.frame);
                 if (ret < 0)
                 {
                     if (ret == AVERROR_EOF)
                     {
-                        Ctx.Eof = true;
-                        av_packet_unref(Ctx.pkt);
+                        ctx_.Eof = true;
+                        av_packet_unref(ctx_.pkt);
                         return StreamTypeNone;
                     }
                     if (ret == AVERROR(EAGAIN))
                     {
-                        av_packet_unref(Ctx.pkt);
+                        av_packet_unref(ctx_.pkt);
                         return StreamTypeNone;
                     }
 
-                    ThrowEx("[avcodec_receive_frame] Error during decoding: {}", AV::AvStrError(ret));
+                    CuVid__ThrowEx("[avcodec_receive_frame] Error during decoding: {}", AV::AvStrError(ret));
                 }
 
-                if (Ctx.currentCodecCtx->codec->type == AVMEDIA_TYPE_VIDEO)
+                if (ctx_.currentCodecCtx->codec->type == AVMEDIA_TYPE_VIDEO)
                 {
                     constexpr auto DstPixFmt = Detail::CuImgTypeToFFmpegType<T>{}();
 
-                    const auto w = Config.VideoWidth ? *Config.VideoWidth : Ctx.currentCodecCtx->width;
-                    const auto h = Config.VideoHeight ? *Config.VideoHeight : Ctx.currentCodecCtx->height;
+                    const auto w = Config.VideoWidth ? *Config.VideoWidth : ctx_.currentCodecCtx->width;
+                    const auto h = Config.VideoHeight ? *Config.VideoHeight : ctx_.currentCodecCtx->height;
                   
-                    VideoFrameType buf{};
-
-                    Ctx.frameBuf->format = DstPixFmt;
-                    Ctx.frameBuf->width = w;
-                    Ctx.frameBuf->height = h;
-                    Ctx.swsCtx = AV::SwsGetCachedContext(
-                        Ctx.swsCtx, w, h, Ctx.currentCodecCtx->pix_fmt,
+                    ctx_.frameBuf->format = DstPixFmt;
+                    ctx_.frameBuf->width = w;
+                    ctx_.frameBuf->height = h;
+                    ctx_.swsCtx = AV::SwsGetCachedContext(
+                        ctx_.swsCtx, w, h, ctx_.currentCodecCtx->pix_fmt,
                         w, h, DstPixFmt, 0, nullptr, nullptr, nullptr);
-                    const auto ret = sws_scale_frame(Ctx.swsCtx, Ctx.frameBuf, Ctx.frame);
+                    const auto ret = sws_scale_frame(ctx_.swsCtx, ctx_.frameBuf, ctx_.frame);
                     if (ret < 0)
-                        ThrowEx("[sws_scale_frame] {}", AV::AvStrError(ret));
+                        CuVid__ThrowEx("[sws_scale_frame] {}", AV::AvStrError(ret));
 
-                    buf.GetContext().SetSource(Ctx.frameBuf->data[0], Ctx.frameBuf->width, Ctx.frameBuf->height, Ctx.frameBuf->linesize[0]);
+                    VideoFrameType buf{};
+                    buf.Data = ctx_.frameBuf->data[0];
+                    buf.Width = static_cast<size_t>(ctx_.frameBuf->width);
+                    buf.Height = static_cast<size_t>(ctx_.frameBuf->height);
+                    buf.Linesize = static_cast<size_t>(ctx_.frameBuf->linesize[0]);
+                    buf.Size = buf.Linesize * buf.Height;
 
                     result = StreamTypeVideo;
                     if (Config.VideoHandler)
                         Config.VideoHandler(buf);
                 }
-                else if (Ctx.currentCodecCtx->codec->type == AVMEDIA_TYPE_AUDIO)
+                else if (ctx_.currentCodecCtx->codec->type == AVMEDIA_TYPE_AUDIO)
                 {
                     result = StreamTypeAudio;
-                    // Config.AudioHandler(Ctx.frame->data[0], Ctx.frame->linesize[0]);
-                    // Ctx.Result = AudioFrameType{};
+                    if (Config.AudioHandler)
+                    {
+                        AudioFrameType samples;
+                        const auto linesize = ctx_.frame->linesize[0] > 0
+                                                  ? static_cast<std::size_t>(ctx_.frame->linesize[0])
+                                                  : static_cast<std::size_t>(ctx_.frame->nb_samples) *
+                                                        static_cast<std::size_t>(av_get_bytes_per_sample(static_cast<AVSampleFormat>(ctx_.frame->format))) *
+                                                        static_cast<std::size_t>(ctx_.frame->ch_layout.nb_channels);
+                        if (ctx_.frame->data[0] && linesize > 0)
+                            samples.assign(ctx_.frame->data[0], ctx_.frame->data[0] + linesize);
+                        Config.AudioHandler(std::move(samples));
+                    }
                 }
 
-                av_frame_unref(Ctx.frameBuf);
-                av_frame_unref(Ctx.frame);
-                av_packet_unref(Ctx.pkt);
+                av_frame_unref(ctx_.frameBuf);
+                av_frame_unref(ctx_.frame);
+                av_packet_unref(ctx_.pkt);
             }
             else
             {
-                if (Ctx.FileEof)
-                    Ctx.Eof = true;
+                if (ctx_.FileEof)
+                    ctx_.Eof = true;
             }
 
             return result;
@@ -889,7 +972,7 @@ namespace CuVid
 
         bool Eof()
         {
-            return Ctx.Eof;
+            return ctx_.Eof;
         }
 
         StreamType Read()
@@ -898,7 +981,7 @@ namespace CuVid
 
             while (!Eof())
             {
-                if (!Ctx.FileEof)
+                if (!ctx_.FileEof)
                     SendFrame();
                 if (const auto t = RecvFrame(); t != StreamTypeNone)
                 {
@@ -911,29 +994,29 @@ namespace CuVid
 
         void Reset()
         {
-            sws_freeContext(Ctx.swsCtx);
+            sws_freeContext(ctx_.swsCtx);
 
-            av_frame_free(&Ctx.frameBuf);
-            av_frame_free(&Ctx.frame);
-            av_packet_free(&Ctx.pkt);
+            av_frame_free(&ctx_.frameBuf);
+            av_frame_free(&ctx_.frame);
+            av_packet_free(&ctx_.pkt);
 
-            avcodec_free_context(&Ctx.videoCtx);
-            avcodec_free_context(&Ctx.audioCtx);
-            avformat_close_input(&Ctx.fmtCtx);
+            avcodec_free_context(&ctx_.videoCtx);
+            avcodec_free_context(&ctx_.audioCtx);
+            avformat_close_input(&ctx_.fmtCtx);
 
-            if (Ctx.ms)
-                delete Ctx.ms;
-            if (Ctx.privCtx)
-                delete Ctx.privCtx;
+            if (ctx_.ms)
+                delete ctx_.ms;
+            if (ctx_.privCtx)
+                delete ctx_.privCtx;
 
-            Ctx = {};
+            ctx_ = {};
             Config = {};
         }
 
     private:
-        int OpenCodecContext(AVCodecContext **dec_ctx, AVFormatContext *fmt_ctx, enum AVMediaType type, int idx = -1)
+        int openCodecContext(AVCodecContext **dec_ctx, AVFormatContext *fmt_ctx, enum AVMediaType type, int idx = -1)
         {
-            using namespace Detail::AV;
+            using namespace AV;
 
             if (idx < 0)
                 idx = AvFindBestStream(fmt_ctx, type, -1, -1, nullptr, 0);
@@ -941,7 +1024,7 @@ namespace CuVid
             auto *st = fmt_ctx->streams[idx];
             auto *dec = Config.CodecIdOrName ? Detail::GetCodec(*Config.CodecIdOrName) : avcodec_find_decoder(st->codecpar->codec_id);
             if (!dec)
-                ThrowEx("[avcodec_find_decoder] Failed to find {} codec", av_get_media_type_string(type));
+                CuVid__ThrowEx("[avcodec_find_decoder] Failed to find {} codec", av_get_media_type_string(type));
 
             *dec_ctx = AvcodecAllocContext3(dec);
             AvcodecParametersToContext(*dec_ctx, st->codecpar);
@@ -973,7 +1056,7 @@ namespace CuVid
     class Encoder
     {
         using T = Tc;
-        using VideoFrameType = CuImg::Image<T, CuImg::Backend::ConstRef>;
+        using VideoFrameType = FrameView<T>;
 
         struct Stream
         {
@@ -1014,14 +1097,14 @@ namespace CuVid
             bool have_audio = 0;
             int encode_video = 0;
             int encode_audio = 0;
-        } Ctx{};
+        } ctx_{};
 
     public:
         struct EncodeConfig
         {
-#define ValidateCond(expr) \
+#define CuVid__ValidateCond(expr) \
     if (!(expr))           \
-    ThrowEx("assert(" #expr ")")
+    CuVid__ThrowEx("assert(" #expr ")")
             struct VideoConfig
             {
                 int Width = 0;
@@ -1035,9 +1118,9 @@ namespace CuVid
 
                 void Validate() const
                 {
-                    ValidateCond(Width > 0);
-                    ValidateCond(Height > 0);
-                    ValidateCond(TimeBase.num && TimeBase.den);
+                    CuVid__ValidateCond(Width > 0);
+                    CuVid__ValidateCond(Height > 0);
+                    CuVid__ValidateCond(TimeBase.num && TimeBase.den);
                 }
             } Video;
 
@@ -1047,7 +1130,7 @@ namespace CuVid
 
                 void Validate() const
                 {
-                    ValidateCond(CodecId != AV_CODEC_ID_NONE);
+                    CuVid__ValidateCond(CodecId != AV_CODEC_ID_NONE);
                 }
             } Audio;
 
@@ -1066,12 +1149,12 @@ namespace CuVid
             {
                 return reinterpret_cast<const char *>(FormatName.has_value() ? FormatName->c_str() : NULL);
             }
-#undef ValidateCond
+#undef CuVid__ValidateCond
         } Config{};
 
         Encoder() = default;
 
-        AVFormatContext *GetAVFormatContext() { return Ctx.Oc; }
+        AVFormatContext *GetAVFormatContext() { return ctx_.Oc; }
 
         void Init()
         {
@@ -1085,64 +1168,69 @@ namespace CuVid
             if (hasAudio)
                 Config.Audio.Validate();
 
-            AV::AvformatAllocOutputContext2(&Ctx.Oc, nullptr, Config.GetFormatName(), Config.GetOutputPath());
+            AV::AvformatAllocOutputContext2(&ctx_.Oc, nullptr, Config.GetFormatName(), Config.GetOutputPath());
 
-            const auto *fmt = Ctx.Oc;
+            const auto *fmt = ctx_.Oc;
 
             if (hasVideo)
             {
-                AddStream(&Ctx.video_st, Ctx.Oc, &Ctx.video_codec);
+                addStream(&ctx_.video_st, ctx_.Oc, &ctx_.video_codec, AVMEDIA_TYPE_VIDEO);
             }
 
             if (hasAudio)
             {
-                AddStream(&Ctx.audio_st, Ctx.Oc, &Ctx.audio_codec);
+                addStream(&ctx_.audio_st, ctx_.Oc, &ctx_.audio_codec, AVMEDIA_TYPE_AUDIO);
             }
 
             if (hasVideo)
             {
-                OpenVideo(Ctx.Oc, Ctx.video_codec, &Ctx.video_st, Config.Opt.Dict);
+                openVideo(ctx_.Oc, ctx_.video_codec, &ctx_.video_st, Config.Opt.Dict);
             }
 
             if (hasAudio)
             {
-                OpenAudio(Ctx.Oc, Ctx.audio_codec, &Ctx.audio_st, Config.Opt.Dict);
+                openAudio(ctx_.Oc, ctx_.audio_codec, &ctx_.audio_st, Config.Opt.Dict);
             }
 
             if (!(fmt->flags & AVFMT_NOFILE))
             {
-                AV::AvioOpen2(&Ctx.Oc->pb, Config.GetOutputPath(), AVIO_FLAG_READ_WRITE, nullptr, Config.Opt.Clone().AddressOf());
+                AV::AvioOpen2(&ctx_.Oc->pb, Config.GetOutputPath(), AVIO_FLAG_READ_WRITE, nullptr, Config.Opt.Clone().AddressOf());
             }
 
-            AV::AvformatWriteHeader(Ctx.Oc, Config.Opt.Clone().AddressOf());
+            AV::AvformatWriteHeader(ctx_.Oc, Config.Opt.Clone().AddressOf());
         }
 
-        void Write(const CuImg::Image<T, CuImg::Backend::ConstRef> &frame, const int64_t pts)
+        void Write(const VideoFrameType &frame, const int64_t pts)
         {
-            WriteVideoFrame(Ctx.Oc, &Ctx.video_st, frame, pts);
+            writeVideoFrame(ctx_.Oc, &ctx_.video_st, frame, pts);
+        }
+
+        void WriteAudio(const std::uint8_t *pcmS16, const std::size_t bytes, const int64_t pts)
+        {
+            writeAudioFrame(ctx_.Oc, &ctx_.audio_st, pcmS16, bytes, pts);
         }
 
         void Finish()
         {
             using namespace Detail;
-            AV::AvWriteTrailer(Ctx.Oc);
+            AV::AvWriteTrailer(ctx_.Oc);
 
             /* Close each codec. */
             if (Config.OutputStream & StreamTypeVideo)
-                CloseStream(Ctx.Oc, &Ctx.video_st);
+                closeStream(ctx_.Oc, &ctx_.video_st);
             if (Config.OutputStream & StreamTypeAudio)
-                CloseStream(Ctx.Oc, &Ctx.audio_st);
+                closeStream(ctx_.Oc, &ctx_.audio_st);
 
-            if (!(Ctx.Oc->oformat->flags & AVFMT_NOFILE))
+            if (!(ctx_.Oc->oformat->flags & AVFMT_NOFILE))
                 /* Close the output file. */
-                avio_closep(&Ctx.Oc->pb);
+                avio_closep(&ctx_.Oc->pb);
 
             /* free the stream */
-            avformat_free_context(Ctx.Oc);
+            avformat_free_context(ctx_.Oc);
         }
 
     private:
-        const AVCodec *GetCodec() const
+        const AVCodec *getVideoCodec() const
         {
             using namespace Detail;
 
@@ -1157,14 +1245,24 @@ namespace CuVid
                                   *Config.Video.CodecIdOrName);
             }
 
-            return AV::AvcodecFindEncoder(Ctx.Oc->oformat->video_codec);
+            return AV::AvcodecFindEncoder(ctx_.Oc->oformat->video_codec);
         }
 
-        void AddStream(Stream *ost, AVFormatContext *oc, const AVCodec **codec)
+        const AVCodec *getAudioCodec() const
+        {
+            using namespace Detail;
+            if (Config.Audio.CodecId != AV_CODEC_ID_NONE)
+                return AV::AvcodecFindEncoder(Config.Audio.CodecId);
+            return AV::AvcodecFindEncoder(ctx_.Oc->oformat->audio_codec);
+        }
+
+        void addStream(Stream *ost, AVFormatContext *oc, const AVCodec **codec, const AVMediaType type)
         {
             using namespace Detail;
 
-            *codec = GetCodec();
+            *codec = (type == AVMEDIA_TYPE_AUDIO) ? getAudioCodec() : getVideoCodec();
+            if (!*codec)
+                CuVid__ThrowEx("encoder codec not found");
             ost->tmp_pkt = AV::AvPacketAlloc();
             ost->st = AV::AvformatNewStream(oc, nullptr);
             ost->st->id = oc->nb_streams - 1;
@@ -1217,7 +1315,7 @@ namespace CuVid
                 c->flags |= AV_CODEC_FLAG_GLOBAL_HEADER;
         }
 
-        static AVFrame *AllocFrame(enum AVPixelFormat pix_fmt, int width, int height)
+        static AVFrame *allocFrame(enum AVPixelFormat pix_fmt, int width, int height)
         {
             using namespace Detail;
 
@@ -1232,7 +1330,7 @@ namespace CuVid
             return frame;
         }
 
-        static void OpenVideo(AVFormatContext *oc, const AVCodec *codec, Stream *ost, AVDictionary *optArg)
+        static void openVideo(AVFormatContext *oc, const AVCodec *codec, Stream *ost, AVDictionary *optArg)
         {
             using namespace Detail;
 
@@ -1243,65 +1341,50 @@ namespace CuVid
 
             AV::AvcodecOpen2(c, codec, opt.AddressOf());
 
-            ost->frame = AllocFrame(c->pix_fmt, c->width, c->height);
+            ost->frame = allocFrame(c->pix_fmt, c->width, c->height);
             if (constexpr auto t = CuImgTypeToFFmpegType<T>{}(); t != c->pix_fmt)
             {
-                ost->tmp_frame = AllocFrame(t, c->width, c->height);
+                ost->tmp_frame = allocFrame(t, c->width, c->height);
             }
 
             AV::AvcodecParametersFromContext(ost->st->codecpar, c);
         }
 
-        static void OpenAudio(AVFormatContext *oc, const AVCodec *codec, Stream *ost, AVDictionary *opt_arg)
+        static AVFrame *allocAudioFrame(enum AVSampleFormat sample_fmt, const AVChannelLayout *ch_layout, int sample_rate, int nb_samples)
         {
-#if 0
-            AVCodecContext* c;
-            int nb_samples;
-            int ret;
-            AVDictionary* opt = NULL;
-
-            c = ost->enc;
-
-            /* open it */
-            av_dict_copy(&opt, opt_arg, 0);
-            ret = avcodec_open2(c, codec, &opt);
-            av_dict_free(&opt);
-            if (ret < 0) {
-                fprintf(stderr, "Could not open audio codec: %s\n", av_err2str(ret));
-                exit(1);
+            using namespace Detail;
+            auto *frame = AV::AvFrameAlloc();
+            frame->format = sample_fmt;
+            AV::AvChannelLayoutCopy(&frame->ch_layout, ch_layout);
+            frame->sample_rate = sample_rate;
+            frame->nb_samples = nb_samples;
+            if (nb_samples)
+            {
+                if (const auto ret = av_frame_get_buffer(frame, 0); ret < 0)
+                    CuVid__ThrowEx("[av_frame_get_buffer] {}", AV::AvStrError(ret));
             }
+            return frame;
+        }
 
-            /* init signal generator */
-            ost->t = 0;
-            ost->tincr = 2 * M_PI * 110.0 / c->sample_rate;
-            /* increment frequency by 110 Hz per second */
-            ost->tincr2 = 2 * M_PI * 110.0 / c->sample_rate / c->sample_rate;
+        static void openAudio(AVFormatContext *oc, const AVCodec *codec, AudioStream *ost, AVDictionary *opt_arg)
+        {
+            using namespace Detail;
+            (void)oc;
 
-            if (c->codec->capabilities & AV_CODEC_CAP_VARIABLE_FRAME_SIZE)
-                nb_samples = 10000;
-            else
-                nb_samples = c->frame_size;
+            auto *c = ost->enc;
+            FlagDictionary opt{};
+            opt.CopyFrom(opt_arg);
+            AV::AvcodecOpen2(c, codec, opt.AddressOf());
 
-            ost->frame = alloc_audio_frame(c->sample_fmt, &c->ch_layout,
-                c->sample_rate, nb_samples);
-            ost->tmp_frame = alloc_audio_frame(AV_SAMPLE_FMT_S16, &c->ch_layout,
-                c->sample_rate, nb_samples);
+            const int nb_samples = (c->codec->capabilities & AV_CODEC_CAP_VARIABLE_FRAME_SIZE) ? 1024 : c->frame_size;
+            ost->frame = allocAudioFrame(c->sample_fmt, &c->ch_layout, c->sample_rate, nb_samples);
+            ost->tmp_frame = allocAudioFrame(AV_SAMPLE_FMT_S16, &c->ch_layout, c->sample_rate, nb_samples);
+            AV::AvcodecParametersFromContext(ost->st->codecpar, c);
 
-            /* copy the stream parameters to the muxer */
-            ret = avcodec_parameters_from_context(ost->st->codecpar, c);
-            if (ret < 0) {
-                fprintf(stderr, "Could not copy the stream parameters\n");
-                exit(1);
-            }
-
-            /* create resampler context */
             ost->swr_ctx = swr_alloc();
-            if (!ost->swr_ctx) {
-                fprintf(stderr, "Could not allocate resampler context\n");
-                exit(1);
-            }
+            if (!ost->swr_ctx)
+                CuVid__ThrowEx("swr_alloc failed");
 
-            /* set options */
             av_opt_set_chlayout(ost->swr_ctx, "in_chlayout", &c->ch_layout, 0);
             av_opt_set_int(ost->swr_ctx, "in_sample_rate", c->sample_rate, 0);
             av_opt_set_sample_fmt(ost->swr_ctx, "in_sample_fmt", AV_SAMPLE_FMT_S16, 0);
@@ -1309,24 +1392,40 @@ namespace CuVid
             av_opt_set_int(ost->swr_ctx, "out_sample_rate", c->sample_rate, 0);
             av_opt_set_sample_fmt(ost->swr_ctx, "out_sample_fmt", c->sample_fmt, 0);
 
-            /* initialize the resampling context */
-            if ((ret = swr_init(ost->swr_ctx)) < 0) {
-                fprintf(stderr, "Failed to initialize the resampling context\n");
-                exit(1);
-            }
-#endif
+            if (const auto ret = swr_init(ost->swr_ctx); ret < 0)
+                CuVid__ThrowEx("[swr_init] {}", AV::AvStrError(ret));
         }
 
-        /*
-         * encode one video frame and send it to the muxer
-         * return 1 when encoding is finished, 0 otherwise
-         */
-        int WriteVideoFrame(AVFormatContext *oc, VideoStream *ost, const VideoFrameType &frame, const int64_t pts)
+        int writeVideoFrame(AVFormatContext *oc, VideoStream *ost, const VideoFrameType &frame, const int64_t pts)
         {
-            return WriteFrame(oc, ost->enc, ost->st, GetVideoFrame(ost, frame, pts), ost->tmp_pkt);
+            return writeFrame(oc, ost->enc, ost->st, getVideoFrame(ost, frame, pts), ost->tmp_pkt);
         }
 
-        static int WriteFrame(AVFormatContext *fmt_ctx, AVCodecContext *c,
+        int writeAudioFrame(AVFormatContext *oc, AudioStream *ost, const std::uint8_t *pcmS16, const std::size_t bytes, const int64_t pts)
+        {
+            using namespace Detail;
+            auto *c = ost->enc;
+            const auto channels = c->ch_layout.nb_channels;
+            const auto bytesPerSample = 2 * channels;
+            if (bytesPerSample <= 0 || bytes % static_cast<std::size_t>(bytesPerSample) != 0)
+                CuVid__ThrowEx("WriteAudio: invalid PCM size");
+            const auto nb_samples = static_cast<int>(bytes / static_cast<std::size_t>(bytesPerSample));
+
+            AV::AvFrameMakeWritable(ost->tmp_frame);
+            ost->tmp_frame->nb_samples = nb_samples;
+            std::memcpy(ost->tmp_frame->data[0], pcmS16, bytes);
+
+            AV::AvFrameMakeWritable(ost->frame);
+            ost->frame->nb_samples = nb_samples;
+            if (const auto ret = swr_convert(ost->swr_ctx, ost->frame->data, nb_samples,
+                                             const_cast<const uint8_t **>(ost->tmp_frame->data), nb_samples);
+                ret < 0)
+                CuVid__ThrowEx("[swr_convert] {}", AV::AvStrError(ret));
+            ost->frame->pts = pts;
+            return writeFrame(oc, ost->enc, ost->st, ost->frame, ost->tmp_pkt);
+        }
+
+        static int writeFrame(AVFormatContext *fmt_ctx, AVCodecContext *c,
                               AVStream *st, AVFrame *frame, AVPacket *pkt)
         {
             using namespace Detail;
@@ -1344,7 +1443,7 @@ namespace CuVid
                 }
                 else if (ret < 0)
                 {
-                    ThrowEx("[avcodec_receive_packet] {}", AV::AvStrError(ret));
+                    CuVid__ThrowEx("[avcodec_receive_packet] {}", AV::AvStrError(ret));
                 }
 
                 /* rescale output packet timestamp values from codec to stream timebase */
@@ -1362,13 +1461,21 @@ namespace CuVid
             return ret == AVERROR_EOF ? 1 : 0;
         }
 
-        static void FillImage(AVFrame *frame, const VideoFrameType &img)
+        static void fillImage(AVFrame *frame, const VideoFrameType &img)
         {
-            auto ref = CuImg::ConvertToRef<T>(frame->data[0], frame->width, frame->height, frame->linesize[0]);
-            CuImg::Convert(img, ref);
+            if (!img.Data || !frame->data[0])
+                CuVid__ThrowEx("fillImage: null frame data");
+            if (static_cast<size_t>(frame->width) != img.Width || static_cast<size_t>(frame->height) != img.Height)
+                CuVid__ThrowEx("fillImage: size mismatch");
+
+            const auto rowBytes = img.Width * T::ColorSize();
+            auto *dst = frame->data[0];
+            const auto *src = static_cast<const uint8_t *>(img.Data);
+            for (size_t y = 0; y < img.Height; ++y)
+                std::memcpy(dst + y * frame->linesize[0], src + y * img.Linesize, rowBytes);
         }
 
-        AVFrame *GetVideoFrame(VideoStream *ost, const VideoFrameType &img, const int64_t pts)
+        AVFrame *getVideoFrame(VideoStream *ost, const VideoFrameType &img, const int64_t pts)
         {
             using namespace Detail;
 
@@ -1384,14 +1491,14 @@ namespace CuVid
                 ost->sws_ctx = AV::SwsGetCachedContext(ost->sws_ctx, c->width, c->height, t,
                                                        c->width, c->height, c->pix_fmt, SWS_BICUBIC, nullptr, nullptr, nullptr);
 
-                FillImage(ost->tmp_frame, img);
+                fillImage(ost->tmp_frame, img);
                 sws_scale(ost->sws_ctx, (const uint8_t *const *)ost->tmp_frame->data,
                           ost->tmp_frame->linesize, 0, c->height, ost->frame->data,
                           ost->frame->linesize);
             }
             else
             {
-                FillImage(ost->frame, img);
+                fillImage(ost->frame, img);
             }
 
             ost->frame->pts = pts;
@@ -1400,7 +1507,7 @@ namespace CuVid
         }
 
         template <typename T = Stream>
-        static void CloseStream(AVFormatContext *oc, T *ost)
+        static void closeStream(AVFormatContext *oc, T *ost)
         {
             avcodec_free_context(&ost->enc);
             av_frame_free(&ost->frame);

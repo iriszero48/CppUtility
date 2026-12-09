@@ -1,5 +1,10 @@
 #pragma once
 
+/**
+ * @file IHashAlgorithm.hpp
+ * @brief 哈希算法接口。
+ */
+
 #include "IHash.hpp"
 #include "Exception.hpp"
 

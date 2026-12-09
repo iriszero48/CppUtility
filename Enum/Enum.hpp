@@ -1,5 +1,10 @@
 #pragma once
 
+/**
+ * @file Enum.hpp
+ * @brief 枚举反射宏（@c CuEnum_MakeEnumDef / @c CuEnum_MakeEnumSpec ）与字符串互转。
+ */
+
 #include <sstream>
 #include <stdexcept>
 #include <string>

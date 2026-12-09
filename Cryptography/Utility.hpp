@@ -1,5 +1,10 @@
 #pragma once
 
+/**
+ * @file Utility.hpp
+ * @brief 密码学通用辅助。
+ */
+
 #include "Exception.hpp"
 
 #include <climits>

@@ -1,5 +1,13 @@
 #pragma once
 
+/**
+ * @file Directory.hpp
+ * @brief 目录遍历与枚举（命名空间 @c CuDirectory ）。
+ */
+
+#include <filesystem>
+#include <vector>
+
 namespace CuDirectory
 {
 	enum IteratorOptions

@@ -1,5 +1,10 @@
 #pragma once
 
+/**
+ * @file Crc32.hpp
+ * @brief CRC32。
+ */
+
 #include "IHashAlgorithm.hpp"
 
 namespace CuCrypto

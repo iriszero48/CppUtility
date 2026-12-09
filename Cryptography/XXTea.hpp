@@ -1,6 +1,12 @@
 #pragma once
 
+/**
+ * @file XXTea.hpp
+ * @brief XXTEA 对称加密。
+ */
+
 #include "Tea.hpp"
+#include "Exception.hpp"
 
 namespace CuCrypto
 {
@@ -26,17 +32,19 @@ namespace CuCrypto
 
 		class Encryptor : public ITransform<Encryptor, 4, 4, false, true>
 		{
-			KeyType key{};
+			KeyType key_{};
 
 		public:
-			Encryptor(KeyType key) : key(key) {}
+			Encryptor(KeyType key) : key_(key) {}
 
-#define MX (((z >> 5 ^ y << 2) + (y >> 3 ^ z << 4)) ^ ((sum ^ y) + (key[(p & 3) ^ e] ^ z)))
+#define CuCrypto__Mx (((z >> 5 ^ y << 2) + (y >> 3 ^ z << 4)) ^ ((sum ^ y) + (key_[(p & 3) ^ e] ^ z)))
 			std::size_t TransformCore(const std::uint8_t *input, std::size_t size, std::uint8_t *output) const
 			{
+				const auto n = size / this->InputBlockSize;
+				if (n == 0)
+					throw CuCrypto_MakeExcept("XXTea encrypt: empty or too-short input");
 				std::copy_n(input, size, output);
 				auto *v = reinterpret_cast<std::uint32_t *>(output);
-				const auto n = size / this->InputBlockSize;
 				Detail::XXTea::BSwapUint32Arr<BitEndian>(v, n);
 
 				auto rounds = 6 + 52 / n;
@@ -51,10 +59,10 @@ namespace CuCrypto
 					for (p = 0; p < n - 1; p++)
 					{
 						y = v[p + 1];
-						z = v[p] += MX;
+						z = v[p] += CuCrypto__Mx;
 					}
 					y = v[0];
-					z = v[n - 1] += MX;
+					z = v[n - 1] += CuCrypto__Mx;
 				} while (--rounds);
 
 				Detail::XXTea::BSwapUint32Arr<BitEndian>(v, n);
@@ -65,16 +73,18 @@ namespace CuCrypto
 
 		class Decryptor : public ITransform<Decryptor, 4, 4, false, true>
 		{
-			KeyType key{};
+			KeyType key_{};
 
 		public:
-			Decryptor(KeyType key) : key(key) {}
+			Decryptor(KeyType key) : key_(key) {}
 
 			std::size_t TransformCore(const std::uint8_t *input, std::size_t size, std::uint8_t *output) const
 			{
+				const auto n = size / 4;
+				if (n == 0)
+					throw CuCrypto_MakeExcept("XXTea decrypt: empty or too-short input");
 				std::copy_n(input, size, output);
 				auto *v = reinterpret_cast<std::uint32_t *>(output);
-				const auto n = size / 4;
 				Detail::XXTea::BSwapUint32Arr<BitEndian>(v, n);
 
 				auto rounds = 6 + 52 / n;
@@ -88,10 +98,10 @@ namespace CuCrypto
 					for (p = n - 1; p > 0; p--)
 					{
 						z = v[p - 1];
-						y = v[p] -= MX;
+						y = v[p] -= CuCrypto__Mx;
 					}
 					z = v[n - 1];
-					y = v[0] -= MX;
+					y = v[0] -= CuCrypto__Mx;
 					sum -= Delta;
 				} while (--rounds);
 
@@ -99,7 +109,7 @@ namespace CuCrypto
 
 				return this->OutputBlockSize * n;
 			}
-#undef MX
+#undef CuCrypto__Mx
 		};
 
 		KeyType Key{};

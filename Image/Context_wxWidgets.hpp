@@ -1,10 +1,21 @@
 #pragma once
+
+/**
+ * @file Context_wxWidgets.hpp
+ * @brief wxWidgets @c wxImage 离散 RGBA 上下文。
+ * @par 启用宏
+ * - @c CU_IMG_HAS_WXWIDGETS
+ * @note 默认通过 @c std::call_once 调用 @c wxInitAllImageHandlers ；可用 @c Config::DoNotInit 跳过。
+ */
+
 #ifdef CU_IMG_HAS_WXWIDGETS
 
 #include "IContext.hpp"
+#include "Color.hpp"
 
 #include "wx/image.h"
 
+#include "../Assert/Assert.hpp"
 #include "../Utility/Utility.hpp"
 
 #include <string>
@@ -16,9 +27,10 @@ namespace CuImg
 	{
         static std::once_flag InitFlag{};
 
+        /** @brief wx 图像处理器初始化配置。 */
         struct Config
         {
-	        bool DoNotInit = false;
+	        bool DoNotInit = false; /**< 为 true 时不自动 InitAllImageHandlers */
         };
 
         template <bool C = true>
@@ -34,7 +46,8 @@ namespace CuImg
         };
 	}
 
-    struct WxImageDiscreteContext : IDiscreteImageContext<WxImageDiscreteContext, CuRGBA>
+    /** @brief wxImage 离散 RGBA 上下文。 */
+    struct WxImageDiscreteContext : IDiscreteImageContext<WxImageDiscreteContext, CuRGBA>, ICreateable<WxImageDiscreteContext>
     {
         struct LoadInfo
         {
@@ -48,7 +61,7 @@ namespace CuImg
 
         wxImage Img{};
 
-        static Detail::WxImage::Config InitConfig;
+        inline static Detail::WxImage::Config InitConfig{};
 
         static void Init()
         {
@@ -60,10 +73,30 @@ namespace CuImg
             Init();
         }
 
+        WxImageDiscreteContext(const WxImageDiscreteContext &other) : Info(other.Info), Param(other.Param)
+        {
+            Init();
+            Img = other.Img.Copy();
+        }
+
+        WxImageDiscreteContext &operator=(const WxImageDiscreteContext &other)
+        {
+            if (this != &other)
+            {
+                Info = other.Info;
+                Param = other.Param;
+                Img = other.Img.Copy();
+            }
+            return *this;
+        }
+
+        WxImageDiscreteContext(WxImageDiscreteContext &&) noexcept = default;
+        WxImageDiscreteContext &operator=(WxImageDiscreteContext &&) noexcept = default;
+
         template <bool Const = false>
         class iterator
         {
-            constexpr static size_t Nop()
+            constexpr static size_t nop()
             {
                 return ~0ULL;
             }
@@ -73,8 +106,8 @@ namespace CuImg
                 typename Detail::WxImage::Ptr<Const>::Value Rgb = nullptr;
                 typename Detail::WxImage::Ptr<Const>::Value A = nullptr;
                 size_t Count = 0;
-                size_t Idx = Nop();
-            } ctx;
+                size_t Idx = nop();
+            } ctx_;
 
             struct Proxy
             {
@@ -113,26 +146,26 @@ namespace CuImg
             {
                 if (img.IsOk())
                 {
-                    ctx.Rgb = img.GetData();
-                    ctx.A = img.GetAlpha();
-                    ctx.Count = img.GetWidth() * img.GetHeight();
-                    ctx.Idx = 0;
+                    ctx_.Rgb = img.GetData();
+                    ctx_.A = img.GetAlpha();
+                    ctx_.Count = img.GetWidth() * img.GetHeight();
+                    ctx_.Idx = 0;
                 }
             }
 
             iterator &operator++()
             {
-                ++ctx.Idx;
-                if (ctx.Idx >= ctx.Count)
-                    ctx.Idx = Nop();
+                ++ctx_.Idx;
+                if (ctx_.Idx >= ctx_.Count)
+                    ctx_.Idx = nop();
                 return *this;
             }
 
-            bool operator==(iterator other) const { return ctx.Idx == other.ctx.Idx; }
+            bool operator==(iterator other) const { return ctx_.Idx == other.ctx_.Idx; }
             bool operator!=(iterator other) const { return !(*this == other); }
             // bool operator<(iterator other) const { return idx < other.idx; }
 
-            reference operator*() { return Proxy{ctx.Rgb + ctx.Idx * 3, ctx.A + ctx.Idx}; }
+            reference operator*() { return Proxy{ctx_.Rgb + ctx_.Idx * 3, ctx_.A + ctx_.Idx}; }
         };
 
         void Create(const size_t width, const size_t height)
@@ -187,7 +220,5 @@ namespace CuImg
             return *this;
         }
     };
-
-    Detail::WxImage::Config WxImageDiscreteContext::InitConfig = {};
 }
 #endif

@@ -1,5 +1,10 @@
 #pragma once
 
+/**
+ * @file CSV.hpp
+ * @brief 简易 CSV 读写（命名空间 @c CuCSV ）。
+ */
+
 #include <fstream>
 
 #include "Exception/Except.hpp"
@@ -25,8 +30,8 @@ namespace CuCSV
 
 	class Writer
 	{
-		std::ofstream fs;
-		bool isFirstOfRow = true;
+		std::ofstream fs_;
+		bool isFirstOfRow_ = true;
 
 	public:
 		Setting WriterSetting{};
@@ -51,25 +56,25 @@ namespace CuCSV
 			auto flag = std::ios::out;
 			if (append) flag |= std::ios::app;
 
-			fs = CuFile::OpenForWrite(path, flag);
+			fs_ = CuFile::OpenForWrite(path, flag);
 
 			if (startNewRow) EndRow();
 		}
 
 		void Flush()
 		{
-			fs.flush();
+			fs_.flush();
 		}
 
 		void Close()
 		{
-			fs.close();
+			fs_.close();
 		}
 
 		void EndRow()
 		{
-			fs << WriterSetting.LineSeparator;
-			isFirstOfRow = true;
+			fs_ << WriterSetting.LineSeparator;
+			isFirstOfRow_ = true;
 		}
 
 		Writer& operator << (Writer& (*val)(Writer&))
@@ -94,10 +99,10 @@ namespace CuCSV
 		{
 			if constexpr (Detail::IsStringType<T>)
 			{
-				return WriteImpl(Quoted(col));
+				return writeImpl(Quoted(col));
 			}
 
-			return WriteImpl(col);
+			return writeImpl(col);
 		}
 
 		template <typename... Args>
@@ -116,17 +121,17 @@ namespace CuCSV
 
 	private:
 		template<typename T>
-		Writer& WriteImpl(const T& val)
+		Writer& writeImpl(const T& val)
 		{
-			if (!isFirstOfRow)
+			if (!isFirstOfRow_)
 			{
-				fs << WriterSetting.Separator;
+				fs_ << WriterSetting.Separator;
 			}
 			else
 			{
-				isFirstOfRow = false;
+				isFirstOfRow_ = false;
 			}
-			fs << val;
+			fs_ << val;
 			return *this;
 		}
 	};

@@ -1,23 +1,48 @@
 #pragma once
 
+/**
+ * @file Utility.hpp
+ * @brief 通用工具：平台/编译器探测、源位置、堆栈、字符串拼接、类型特征等（命名空间 @c CuUtil ）。
+ *
+ * @par 相关宏
+ * - @c CU_UTIL_USE_STD_SOURCE_LOCATION / 自动检测 @c __cpp_lib_source_location
+ * - stacktrace：内部按优先级选择 @c CU_UTIL_USE_STD_STACKTRACE > @c CU_UTIL_USE_BOOST_STACKTRACE > none
+ * - std：有 @c __cpp_lib_stacktrace 时自动启用（可用 @c CU_UTIL_DISABLE_STD_STACKTRACE 关掉）
+ * - boost：外部指定 @c CU_UTIL_HAS_BOOST_STACKTRACE
+ * - @c CU_UTIL_DISABLE_STACKTRACE ：强制 none
+ * - @c CU_UTIL_PLATFORM_WINDOWS 等平台宏（由本头或构建注入）
+ */
+
 #include <array>
 #include <utility>
 #include <algorithm>
 #include <cstdint>
+#include <string>
 
-#ifdef __cpp_lib_source_location
-#define CU_UTILITY_USE_STD_SOURCE_LOCATION
+#if defined(__has_include)
+#  if __has_include(<version>)
+#    include <version>
+#  endif
 #endif
 
-#ifdef CU_UTILITY_USE_BOOST_STACKTRACE
-#include <boost/stacktrace.hpp>
-#elif defined(__cpp_lib_stacktrace)
-#define CU_UTILITY_USE_STD_STACKTRACE
-#include <stacktrace>
-#endif
-
-#ifdef CU_UTILITY_USE_STD_SOURCE_LOCATION
+#if defined(__cpp_lib_source_location) || (defined(__has_include) && __has_include(<source_location>))
 #include <source_location>
+#ifndef CU_UTIL_USE_STD_SOURCE_LOCATION
+#define CU_UTIL_USE_STD_SOURCE_LOCATION
+#endif
+#endif
+
+#if defined(CU_UTIL_DISABLE_STACKTRACE)
+#elif defined(__cpp_lib_stacktrace) && !defined(CU_UTIL_DISABLE_STD_STACKTRACE)
+#define CU_UTIL_USE_STD_STACKTRACE 1
+#elif defined(CU_UTIL_HAS_BOOST_STACKTRACE)
+#define CU_UTIL_USE_BOOST_STACKTRACE 1
+#endif
+
+#ifdef CU_UTIL_USE_STD_STACKTRACE
+#include <stacktrace>
+#elif defined(CU_UTIL_USE_BOOST_STACKTRACE)
+#include <boost/stacktrace.hpp>
 #endif
 
 #pragma region private
@@ -36,13 +61,13 @@ namespace CuUtil
 	template <typename T>
 	class Range
 	{
-		T begVal = 0;
-		T endVal;
+		T begVal_ = 0;
+		T endVal_;
 
 	public:
 		class Iterator
 		{
-			T val;
+			T val_;
 
 		public:
 			using iterator_category = std::random_access_iterator_tag;
@@ -51,29 +76,29 @@ namespace CuUtil
 			using pointer = const T*;
 			using reference = const T&;
 
-			Iterator() : val(0) {}
-			Iterator(T val) : val(val) {}
+			Iterator() : val_(0) {}
+			Iterator(T val) : val_(val) {}
 
 			Iterator& operator++()
 			{
-				++val;
+				++val_;
 				return *this;
 			}
 
-			bool operator==(Iterator other) const { return val == other.val; }
+			bool operator==(Iterator other) const { return val_ == other.val_; }
 			bool operator!=(Iterator other) const { return !(*this == other); }
-			bool operator<(Iterator other) const { return val < other.val; }
+			bool operator<(Iterator other) const { return val_ < other.val_; }
 
-			reference operator*() const { return val; }
-			value_type operator+(Iterator other) const { return val + other.val; }
-			difference_type operator-(Iterator other) const { return val - other.val; }
+			reference operator*() const { return val_; }
+			value_type operator+(Iterator other) const { return val_ + other.val_; }
+			difference_type operator-(Iterator other) const { return val_ - other.val_; }
 		};
 
-		Range(T count) : endVal(count) {}
-		Range(T start, T count) : begVal(start), endVal(start + count) {}
+		Range(T count) : endVal_(count) {}
+		Range(T start, T count) : begVal_(start), endVal_(start + count) {}
 
-		Iterator begin() { return Iterator(begVal); }
-		Iterator end() { return Iterator(endVal); }
+		Iterator begin() { return Iterator(begVal_); }
+		Iterator end() { return Iterator(endVal_); }
 	};
 
 	namespace Variant
@@ -342,7 +367,7 @@ namespace CuUtil
 						return i;
 					}
 				}
-				return ch;
+				return end;
 			}
 		}
 
@@ -419,6 +444,10 @@ namespace CuUtil
 	Ret CopyN(It&& begin, const size_t n)
 	{
 		Ret ret{};
+		if constexpr (requires { ret.resize(n); })
+		{
+			ret.resize(n);
+		}
 		std::copy_n(begin, n, std::begin(ret));
 		return ret;
 	}
@@ -526,7 +555,7 @@ namespace CuUtil
 			}
 		}
 
-#ifndef CU_UTILITY_USE_STD_SOURCE_LOCATION
+#ifndef CU_UTIL_USE_STD_SOURCE_LOCATION
 		struct SourceLocation {
 			constexpr SourceLocation() = default;
 
@@ -555,13 +584,13 @@ namespace CuUtil
 #endif
 
 		using SourceLocationType =
-#ifdef CU_UTILITY_USE_STD_SOURCE_LOCATION
+#ifdef CU_UTIL_USE_STD_SOURCE_LOCATION
 			std::source_location;
 #else
 			SourceLocation;
 #endif
 
-#ifdef CU_UTILITY_USE_STD_SOURCE_LOCATION
+#ifdef CU_UTIL_USE_STD_SOURCE_LOCATION
 #define CuUtil_Source_Current std::source_location::current()
 #else
 #define CuUtil_Source_Current CuUtil::Source::SourceLocation(__LINE__, __FILE__)
@@ -575,35 +604,32 @@ namespace CuUtil
 	{
 		struct Stacktrace
 		{
-#ifdef CU_UTILITY_USE_BOOST_STACKTRACE
+#ifdef CU_UTIL_USE_STD_STACKTRACE
+			decltype(std::stacktrace::current()) Native{};
+#elif defined(CU_UTIL_USE_BOOST_STACKTRACE)
 			boost::stacktrace::stacktrace Native{};
-#elif defined(CU_UTILITY_USE_STD_STACKTRACE)
-			decltype(std::stacktrace::current())  Native{};
-#else
-			static constexpr const char* Native = "<unknown stack>";
 #endif
 
 			static Stacktrace Current()
 			{
 				Stacktrace st{};
-#ifdef CU_UTILITY_USE_BOOST_STACKTRACE
-				st.Native = boost::stacktrace::stacktrace();
-#elif defined(CU_UTILITY_USE_STD_STACKTRACE)
+#ifdef CU_UTIL_USE_STD_STACKTRACE
 				st.Native = std::stacktrace::current();
+#elif defined(CU_UTIL_USE_BOOST_STACKTRACE)
+				st.Native = boost::stacktrace::stacktrace();
 #endif
 				return st;
 			}
 
 			std::string ToString() const
 			{
-				return
-#ifdef CU_UTILITY_USE_BOOST_STACKTRACE
-					boost::stacktrace::to_string(Native);
-#elif defined(CU_UTILITY_USE_STD_STACKTRACE)
-					std::to_string(Native);
+#ifdef CU_UTIL_USE_STD_STACKTRACE
+				return std::to_string(Native);
+#elif defined(CU_UTIL_USE_BOOST_STACKTRACE)
+				return boost::stacktrace::to_string(Native);
 #else
-					Native;
-#endif		
+				return std::string{"<unknown stack>"};
+#endif
 			}
 		};
 	}
@@ -623,16 +649,16 @@ namespace CuUtil
 		Native =
 #if __linux__
 			Linux
-#define CuUtil_Platform_Linux
+#define CU_UTIL_PLATFORM_LINUX
 #elif defined(WIN32) || defined(_WIN32) || defined(__WIN32__) || defined(__NT__) || defined(_WIN64)
 			Windows
-#define CuUtil_Platform_Windows
+#define CU_UTIL_PLATFORM_WINDOWS
 #elif __APPLE__
 			Macintosh
-#define CuUtil_Platform_Macintosh
+#define CU_UTIL_PLATFORM_MACINTOSH
 #else
 			Other
-#define CuUtil_Platform_Other
+#define CU_UTIL_PLATFORM_OTHER
 #endif
 	};
 
@@ -645,16 +671,16 @@ namespace CuUtil
 		Native =
 #if defined(__clang__)
 			CLANG
-#define CuUtil_Compiler_CLANG
+#define CU_UTIL_COMPILER_CLANG
 #elif defined(__GNUC__) || defined(__GNUG__)
 			GCC
-#define CuUtil_Compiler_GCC
+#define CU_UTIL_COMPILER_GCC
 #elif defined(_MSC_VER)
 			MSVC
-#define CuUtil_Compiler_MSVC
+#define CU_UTIL_COMPILER_MSVC
 #else
 			Other
-#define CuUtil_Compiler_Other
+#define CU_UTIL_COMPILER_OTHER
 #endif
 	};
 }

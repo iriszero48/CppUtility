@@ -14,7 +14,7 @@ namespace CuImg::Detail::QT
 
         CtxType ctx{};
         QImageReader reader;
-        reader.setFileName(QString::fromUtf8(path.u8string().c_str()));
+        reader.setFileName(QString::fromUtf8(reinterpret_cast<const char *>(path.u8string().c_str())));
         if (!reader.read(&ctx.Img))
         {
             const auto err = reader.errorString().toUtf8();
@@ -32,7 +32,7 @@ namespace CuImg::Detail::QT
     void QtSaveFile(const std::filesystem::path &path, const Image<T, Backend::QT> &img)
     {
         QImageWriter writer;
-        writer.setFileName(QString::fromUtf8(path.u8string().c_str()));
+        writer.setFileName(QString::fromUtf8(reinterpret_cast<const char *>(path.u8string().c_str())));
         if (!writer.write(img.GetContext().Img))
         {
             const auto err = writer.errorString().toUtf8();

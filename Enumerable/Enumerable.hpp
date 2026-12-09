@@ -1,5 +1,10 @@
 #pragma once
 
+/**
+ * @file Enumerable.hpp
+ * @brief 整数区间迭代器 @c Enumerable::Range 。
+ */
+
 #include <cstdint>
 
 namespace Enumerable
