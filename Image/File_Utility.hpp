@@ -42,7 +42,9 @@ namespace CuImg
         ANI = 1ULL << 22,
         IFF = 1ULL << 23,
         RAW = 1ULL << 24,
-        ImageTypeMax
+        /** @brief 已知格式位掩码（bit0..bit24）。组合标志如 @c TIFF|RAW 必须落在此掩码内。 */
+        ImageTypeMask = (1ULL << 25) - 1,
+        ImageTypeMax = ImageTypeMask
     };
 
     namespace Detail
@@ -194,7 +196,7 @@ namespace CuImg
     {
         const auto it = GetImageExtensions().find(lowerExt);
         const auto val = it != GetImageExtensions().end() ? it->second : Unknown;
-        assert(val < ImageTypeMax);
+        assert((val & ~static_cast<uint64_t>(ImageTypeMask)) == 0);
         return val;
     }
 

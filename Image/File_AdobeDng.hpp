@@ -200,6 +200,21 @@ namespace CuImg::Detail::AdobeDngDetail
 		return ext == ".dng";
 	}
 
+	// dng_negative::Parse assumes info.fIFD[fMainIndex] is non-null; missing Raw IFD → AV.
+	inline void ValidateDngInfoForNegativeParse(const dng_info &info)
+	{
+		if (!info.fShared.Get())
+			throw CuImg_StdException(u8"Adobe DNG: missing shared block after PostParse");
+		if (info.IFDCount() == 0)
+			throw CuImg_StdException(u8"Adobe DNG: no IFDs after PostParse");
+		if (info.fMainIndex < 0 || static_cast<uint32>(info.fMainIndex) >= info.IFDCount())
+			throw CuImg_StdException(u8"Adobe DNG: invalid main IFD index");
+		if (!info.fIFD[static_cast<size_t>(info.fMainIndex)])
+			throw CuImg_StdException(u8"Adobe DNG: null main/raw IFD (cannot Parse negative)");
+		if (!info.fIFD[0])
+			throw CuImg_StdException(u8"Adobe DNG: null IFD0");
+	}
+
 	template <typename T>
 	inline void AdobeDngLoadFile(const std::filesystem::path &path, Image<T, Backend::AdobeDng> &img)
 	{
@@ -214,6 +229,7 @@ namespace CuImg::Detail::AdobeDngDetail
 			dng_info info;
 			info.Parse(host, stream);
 			info.PostParse(host);
+			ValidateDngInfoForNegativeParse(info);
 
 			AutoPtr<dng_negative> negative(host.Make_dng_negative());
 			negative->Parse(host, stream, info);

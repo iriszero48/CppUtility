@@ -110,12 +110,17 @@ namespace CuThread
     public:
 	    explicit Semaphore(const size_t count) : count_(count) {}
 
-        void Release()
+        void Release(const size_t n = 1)
         {
+            if (n == 0)
+                return;
             std::unique_lock lock(mtx_);
-            count_++;
+            count_ += n;
             lock.unlock();
-            cv_.notify_one();
+            if (n == 1)
+                cv_.notify_one();
+            else
+                cv_.notify_all();
         }
 
         void WaitOne()
@@ -123,6 +128,21 @@ namespace CuThread
             std::unique_lock lock(mtx_);
             cv_.wait(lock, [&]() { return count_ != 0; });
             count_--;
+        }
+
+        [[nodiscard]] bool TryWaitOne()
+        {
+            std::unique_lock lock(mtx_);
+            if (count_ == 0)
+                return false;
+            count_--;
+            return true;
+        }
+
+        [[nodiscard]] size_t Available() const
+        {
+            std::lock_guard lock(mtx_);
+            return count_;
         }
 
         void lock()
@@ -136,7 +156,7 @@ namespace CuThread
 	    }
 
     private:
-        std::mutex mtx_;
+        mutable std::mutex mtx_;
         std::condition_variable cv_;
         size_t count_;
     };
