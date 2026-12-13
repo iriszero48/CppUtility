@@ -125,6 +125,8 @@ namespace CuImg
 #ifdef CU_IMG_HAS_QT
 #define CuImg__MakeQtLoadFile(c, f) CuImg__MakeImageLoadFile(c, Backend::QT, (QT::QtLoadFile<c, f>))
 #define CuImg__MakeQtSaveFile(c) CuImg__MakeImageSaveFile(c, Backend::QT, (QT::QtSaveFile<c>))
+#define CuImg__MakeQtLoadMulti(c) CuImg__MakeMultiImageLoadFile(c, Backend::QT, (QT::QtLoadMultiImage<c>))
+#define CuImg__MakeQtSaveMulti(c) CuImg__MakeMultiImageSaveFile(c, Backend::QT, (QT::QtSaveMultiImage<c>))
 
         CuImg__MakeQtLoadFile(CuGray, QImage::Format::Format_Grayscale8);
         CuImg__MakeQtLoadFile(CuGray16, QImage::Format::Format_Grayscale16);
@@ -139,6 +141,19 @@ namespace CuImg
         CuImg__MakeQtSaveFile(CuBGR);
         CuImg__MakeQtSaveFile(CuRGBA);
         CuImg__MakeQtSaveFile(CuRGBA16);
+
+        CuImg__MakeQtLoadMulti(CuGray);
+        CuImg__MakeQtLoadMulti(CuGray16);
+        CuImg__MakeQtLoadMulti(CuRGB);
+        CuImg__MakeQtLoadMulti(CuBGR);
+        CuImg__MakeQtLoadMulti(CuRGBA);
+        CuImg__MakeQtLoadMulti(CuRGBA16);
+        CuImg__MakeQtSaveMulti(CuGray);
+        CuImg__MakeQtSaveMulti(CuGray16);
+        CuImg__MakeQtSaveMulti(CuRGB);
+        CuImg__MakeQtSaveMulti(CuBGR);
+        CuImg__MakeQtSaveMulti(CuRGBA);
+        CuImg__MakeQtSaveMulti(CuRGBA16);
 
 #endif
 
@@ -213,6 +228,12 @@ namespace CuImg
 #endif
 
 #ifdef CU_IMG_HAS_FFMPEG
+        CuImg__MakeImageLoadFile(CuRGB, Backend::FFmpeg, FFmpegImg::FFmpegLoadFile<CuRGB>);
+        CuImg__MakeImageLoadFile(CuRGBA, Backend::FFmpeg, FFmpegImg::FFmpegLoadFile<CuRGBA>);
+        CuImg__MakeImageLoadFile(CuBGR, Backend::FFmpeg, FFmpegImg::FFmpegLoadFile<CuBGR>);
+        CuImg__MakeImageSaveFile(CuRGB, Backend::FFmpeg, FFmpegImg::FFmpegSaveFile<CuRGB>);
+        CuImg__MakeImageSaveFile(CuRGBA, Backend::FFmpeg, FFmpegImg::FFmpegSaveFile<CuRGBA>);
+        CuImg__MakeImageSaveFile(CuBGR, Backend::FFmpeg, FFmpegImg::FFmpegSaveFile<CuBGR>);
         CuImg__MakeMultiImageLoadFile(CuRGB, Backend::FFmpeg, FFmpegImg::FFmpegLoadMultiImage<CuRGB>);
         CuImg__MakeMultiImageLoadFile(CuRGBA, Backend::FFmpeg, FFmpegImg::FFmpegLoadMultiImage<CuRGBA>);
         CuImg__MakeMultiImageLoadFile(CuBGR, Backend::FFmpeg, FFmpegImg::FFmpegLoadMultiImage<CuBGR>);
@@ -309,5 +330,11 @@ namespace CuImg
 #ifdef CU_IMG_GM_USE_DEPTH_16
     CuImg_MakeDiscreteImageFileDef(RGBOpacity16, GraphicsMagick);
 #endif
+#endif
+
+#ifdef CU_IMG_HAS_FFMPEG
+    CuImg_MakeImageFileDef(RGB, FFmpeg);
+    CuImg_MakeImageFileDef(RGBA, FFmpeg);
+    CuImg_MakeImageFileDef(BGR, FFmpeg);
 #endif
 };

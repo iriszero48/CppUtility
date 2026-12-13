@@ -18,8 +18,9 @@
 #include "../Assert/Assert.hpp"
 #include "../Utility/Utility.hpp"
 
-#include <string>
+#include <map>
 #include <mutex>
+#include <string>
 
 namespace CuImg
 {
@@ -51,7 +52,16 @@ namespace CuImg
     {
         struct LoadInfo
         {
-
+            int Width = 0;
+            int Height = 0;
+            bool IsOk = false;
+            bool HasAlpha = false;
+            bool HasMask = false;
+            int MaskR = 0;
+            int MaskG = 0;
+            int MaskB = 0;
+            int Type = 0; // wxBitmapType
+            std::map<std::string, std::string> Options{};
         } Info{};
 
         struct SaveParam

@@ -20,8 +20,10 @@
 #include <cstdlib>
 #include <cstdint>
 #include <iterator>
+#include <map>
 #include <memory>
 #include <optional>
+#include <string>
 #include <type_traits>
 #include <vector>
 
@@ -181,19 +183,42 @@ namespace CuImg
         }
     }
 
+    /** @brief GraphicsMagick 加载侧可读信息。 */
+    struct GraphicsMagickLoadInfo
+    {
+        std::string Magick{};
+        std::string Comment{};
+        std::string Label{};
+        std::string Page{};
+        double DensityX = 0;
+        double DensityY = 0;
+        int ResolutionUnits = 0;
+        int Orientation = 0;
+        int ColorSpace = 0;
+        size_t Depth = 0;
+        size_t Columns = 0;
+        size_t Rows = 0;
+        size_t Scene = 0;
+        unsigned int AnimationDelay = 0;
+        unsigned int AnimationIterations = 0;
+        int ClassType = 0;
+        std::map<std::string, std::string> Attributes{};
+        std::map<std::string, std::vector<std::uint8_t>> Profiles{};
+    };
+
+    struct GraphicsMagickSaveParam
+    {
+    };
+
     template <typename T>
     /** @brief Magick::Image 离散像素上下文（RGBOpacity）。 */
     struct GraphicsMagickContext : IDiscreteImageContext<GraphicsMagickContext<T>, T>, ICreateable<GraphicsMagickContext<T>>
     {
-        struct LoadInfo
-        {
+        using LoadInfo = GraphicsMagickLoadInfo;
+        using SaveParam = GraphicsMagickSaveParam;
 
-        } Info{};
-
-        struct SaveParam
-        {
-
-        } Param{};
+        LoadInfo Info{};
+        SaveParam Param{};
 
         template <bool Const = false, typename PixelPacketPtr = typename Detail::GraphicsMagick::IteratorPixelPacketPtr<Const>::Type>
         class iterator
@@ -387,20 +412,25 @@ namespace CuImg
     };
 
 	template <typename T>
+	/** @brief 多图中的单帧视图（非 @c ICreateable）；@c LoadInfo / @c SaveParam 与 Multi 共享。 */
 	struct GraphicsMagickSubContext : IDiscreteImageContext<GraphicsMagickSubContext<T>, T>
 	{
+		using LoadInfo = GraphicsMagickLoadInfo;
+		using SaveParam = GraphicsMagickSaveParam;
+
+		struct Shared
+		{
+			LoadInfo Info{};
+			SaveParam Param{};
+		};
+
 		std::shared_ptr<Magick::Image> img{};
+		std::shared_ptr<Shared> shared{};
 
-		struct LoadInfo
+		void EnsureShared()
 		{
-		} Info{};
-		struct SaveParam
-		{
-		} Param{};
-
-		void Create(const size_t, const size_t)
-		{
-			throw CuImg_StdException(u8"GraphicsMagickSubContext::Create is not supported");
+			if (!shared)
+				shared = std::make_shared<Shared>();
 		}
 
 		[[nodiscard]] std::shared_ptr<Magick::Image> &Raw() { return img; }
@@ -411,10 +441,26 @@ namespace CuImg
 		[[nodiscard]] size_t Count() const { return Width() * Height(); }
 		[[nodiscard]] bool Empty() const { return !img || !img->isValid(); }
 
-		[[nodiscard]] const LoadInfo &GetInfo() const { return Info; }
-		[[nodiscard]] LoadInfo &GetInfo() { return Info; }
-		[[nodiscard]] const SaveParam &GetParam() const { return Param; }
-		[[nodiscard]] SaveParam &GetParam() { return Param; }
+		[[nodiscard]] const LoadInfo &GetInfo() const
+		{
+			const_cast<GraphicsMagickSubContext *>(this)->EnsureShared();
+			return shared->Info;
+		}
+		[[nodiscard]] LoadInfo &GetInfo()
+		{
+			EnsureShared();
+			return shared->Info;
+		}
+		[[nodiscard]] const SaveParam &GetParam() const
+		{
+			const_cast<GraphicsMagickSubContext *>(this)->EnsureShared();
+			return shared->Param;
+		}
+		[[nodiscard]] SaveParam &GetParam()
+		{
+			EnsureShared();
+			return shared->Param;
+		}
 
 		[[nodiscard]] T At(const size_t row, const size_t col) const
 		{
@@ -450,14 +496,12 @@ namespace CuImg
 	struct MultiGraphicsMagickContext : IMultiImageContext<MultiGraphicsMagickContext<T>, GraphicsMagickSubContext<T>>,
 										IMultiCreateable<MultiGraphicsMagickContext<T>>
 	{
-		std::vector<std::shared_ptr<Magick::Image>> Images{};
+		using LoadInfo = typename GraphicsMagickSubContext<T>::LoadInfo;
+		using SaveParam = typename GraphicsMagickSubContext<T>::SaveParam;
 
-		struct LoadInfo
-		{
-		} Info{};
-		struct SaveParam
-		{
-		} Param{};
+		std::vector<std::shared_ptr<Magick::Image>> Images{};
+		std::shared_ptr<typename GraphicsMagickSubContext<T>::Shared> shared =
+			std::make_shared<typename GraphicsMagickSubContext<T>::Shared>();
 
 		MultiGraphicsMagickContext() = default;
 		MultiGraphicsMagickContext(const MultiGraphicsMagickContext &other) { copyFrom(other); }
@@ -470,9 +514,16 @@ namespace CuImg
 		MultiGraphicsMagickContext(MultiGraphicsMagickContext &&) noexcept = default;
 		MultiGraphicsMagickContext &operator=(MultiGraphicsMagickContext &&) noexcept = default;
 
+		void EnsureShared()
+		{
+			if (!shared)
+				shared = std::make_shared<typename GraphicsMagickSubContext<T>::Shared>();
+		}
+
 		void Create(const size_t n, const size_t width, const size_t height)
 		{
 			Detail::GraphicsMagick::EnsureMagickInit();
+			EnsureShared();
 			CuAssert(width < std::numeric_limits<int>::max() && height < std::numeric_limits<int>::max());
 			Images.clear();
 			Images.reserve(n);
@@ -491,17 +542,35 @@ namespace CuImg
 		[[nodiscard]] const std::vector<std::shared_ptr<Magick::Image>> &Raw() const { return Images; }
 		[[nodiscard]] std::vector<std::shared_ptr<Magick::Image>> &Raw() { return Images; }
 
-		[[nodiscard]] const LoadInfo &GetInfo() const { return Info; }
-		[[nodiscard]] LoadInfo &GetInfo() { return Info; }
-		[[nodiscard]] const SaveParam &GetParam() const { return Param; }
-		[[nodiscard]] SaveParam &GetParam() { return Param; }
+		[[nodiscard]] const LoadInfo &GetInfo() const
+		{
+			const_cast<MultiGraphicsMagickContext *>(this)->EnsureShared();
+			return shared->Info;
+		}
+		[[nodiscard]] LoadInfo &GetInfo()
+		{
+			EnsureShared();
+			return shared->Info;
+		}
+		[[nodiscard]] const SaveParam &GetParam() const
+		{
+			const_cast<MultiGraphicsMagickContext *>(this)->EnsureShared();
+			return shared->Param;
+		}
+		[[nodiscard]] SaveParam &GetParam()
+		{
+			EnsureShared();
+			return shared->Param;
+		}
 
 		[[nodiscard]] GraphicsMagickSubContext<T> At(const size_t index)
 		{
 			if (index >= Images.size())
 				throw CuImg_StdException(u8"MultiGraphicsMagickContext index out of range");
+			EnsureShared();
 			GraphicsMagickSubContext<T> sub{};
 			sub.img = Images[index];
+			sub.shared = shared;
 			return sub;
 		}
 		[[nodiscard]] GraphicsMagickSubContext<T> At(const size_t index) const
@@ -513,8 +582,8 @@ namespace CuImg
 		void copyFrom(const MultiGraphicsMagickContext &other)
 		{
 			Detail::GraphicsMagick::EnsureMagickInit();
-			Info = other.Info;
-			Param = other.Param;
+			shared = other.shared ? std::make_shared<typename GraphicsMagickSubContext<T>::Shared>(*other.shared)
+								 : std::make_shared<typename GraphicsMagickSubContext<T>::Shared>();
 			Images.clear();
 			Images.reserve(other.Images.size());
 			for (const auto &src : other.Images)

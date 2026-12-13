@@ -2,10 +2,10 @@
 
 /**
  * @file Context_FFmpeg.hpp
- * @brief 基于 CuVid/FFmpeg 的多帧图像上下文与单帧子图。
+ * @brief 基于 CuVid/FFmpeg 的单帧 / 多帧图像上下文与子图。
  * @par 启用宏
  * - @c CU_IMG_HAS_FFMPEG
- * @note 依赖 CuVid（FFmpeg 封装）；子图帧数据常落在 @c StdContext 缓冲中。
+ * @note 依赖 CuVid（FFmpeg 封装）；像素落在 @c StdContext 缓冲中。
  */
 
 #ifdef CU_IMG_HAS_FFMPEG
@@ -21,16 +21,50 @@
 
 namespace CuImg
 {
-	/** @brief 单帧视图；@c LoadInfo 仅保留容器 @c AVDictionary 元数据副本。 */
+	/** @brief 单帧 FFmpeg 图像；@c Raw 为拥有的 @c StdContext 。 */
 	template <typename T>
-	struct FFmpegSubContext : IImageContext<FFmpegSubContext<T>, T>, ICreateable<FFmpegSubContext<T>>
+	struct FFmpegContext : IImageContext<FFmpegContext<T>, T>, ICreateable<FFmpegContext<T>>
 	{
 		struct LoadInfo
 		{
-			CuVid::FlagDictionary Metadata{};
+			/// Primary stream index into @c Dict / format (@c Decoder::Config.VideoIndex); @c -1 if unset.
+			int Index = -1;
+			/// @c Dict[i] = @c streams[i] metadata.
+			std::vector<CuVid::FlagDictionary> Dict{};
 		};
 
 		using SaveParam = typename CuVid::Encoder<T>::EncodeConfig;
+
+		StdContext<T> Ctx{};
+		LoadInfo Info{};
+		SaveParam Param{};
+
+		void Create(const size_t width, const size_t height) { Ctx.Create(width, height); }
+
+		[[nodiscard]] StdContext<T> &Raw() { return Ctx; }
+		[[nodiscard]] const StdContext<T> &Raw() const { return Ctx; }
+
+		[[nodiscard]] const std::uint8_t *DataBytes() const { return Ctx.DataBytes(); }
+		[[nodiscard]] std::uint8_t *DataBytes() { return Ctx.DataBytes(); }
+		[[nodiscard]] size_t Width() const { return Ctx.Width(); }
+		[[nodiscard]] size_t Height() const { return Ctx.Height(); }
+		[[nodiscard]] size_t Size() const { return Ctx.Size(); }
+		[[nodiscard]] size_t Count() const { return Ctx.Count(); }
+		[[nodiscard]] size_t Linesize() const { return Ctx.Linesize(); }
+		[[nodiscard]] bool Empty() const { return Ctx.Empty(); }
+
+		[[nodiscard]] const LoadInfo &GetInfo() const { return Info; }
+		[[nodiscard]] LoadInfo &GetInfo() { return Info; }
+		[[nodiscard]] const SaveParam &GetParam() const { return Param; }
+		[[nodiscard]] SaveParam &GetParam() { return Param; }
+	};
+
+	/** @brief 多帧中的单帧视图（非 @c ICreateable）；@c LoadInfo.Dict / @c Index 与 Multi 共享。 */
+	template <typename T>
+	struct FFmpegSubContext : IImageContext<FFmpegSubContext<T>, T>
+	{
+		using LoadInfo = typename FFmpegContext<T>::LoadInfo;
+		using SaveParam = typename FFmpegContext<T>::SaveParam;
 
 		struct Shared
 		{
@@ -41,29 +75,13 @@ namespace CuImg
 		std::shared_ptr<StdContext<T>> Ctx{};
 		std::shared_ptr<Shared> shared{};
 
-		void EnsureCtx()
-		{
-			if (!Ctx)
-				Ctx = std::make_shared<StdContext<T>>();
-		}
-
 		void EnsureShared()
 		{
 			if (!shared)
 				shared = std::make_shared<Shared>();
 		}
 
-		void Create(const size_t width, const size_t height)
-		{
-			EnsureCtx();
-			Ctx->Create(width, height);
-		}
-
-		[[nodiscard]] std::shared_ptr<StdContext<T>> &Raw()
-		{
-			EnsureCtx();
-			return Ctx;
-		}
+		[[nodiscard]] std::shared_ptr<StdContext<T>> &Raw() { return Ctx; }
 		[[nodiscard]] const std::shared_ptr<StdContext<T>> &Raw() const { return Ctx; }
 
 		[[nodiscard]] const std::uint8_t *DataBytes() const { return Ctx ? Ctx->DataBytes() : nullptr; }

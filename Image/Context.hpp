@@ -95,6 +95,18 @@ namespace CuImg
     CuImg_MakeImageContextType(CuBGR, QT, QtImageContext<CuBGR>);
     CuImg_MakeImageContextType(CuRGBA, QT, QtImageContext<CuRGBA>);
     CuImg_MakeImageContextType(CuRGBA16, QT, QtImageContext<CuRGBA16>);
+    CuImg_MakeImageContextType(CuGray, QTSub, QtSubContext<CuGray>);
+    CuImg_MakeImageContextType(CuGray16, QTSub, QtSubContext<CuGray16>);
+    CuImg_MakeImageContextType(CuRGB, QTSub, QtSubContext<CuRGB>);
+    CuImg_MakeImageContextType(CuBGR, QTSub, QtSubContext<CuBGR>);
+    CuImg_MakeImageContextType(CuRGBA, QTSub, QtSubContext<CuRGBA>);
+    CuImg_MakeImageContextType(CuRGBA16, QTSub, QtSubContext<CuRGBA16>);
+    CuImg_MakeMultiImageContextType(CuGray, QT, MultiQtContext<CuGray>);
+    CuImg_MakeMultiImageContextType(CuGray16, QT, MultiQtContext<CuGray16>);
+    CuImg_MakeMultiImageContextType(CuRGB, QT, MultiQtContext<CuRGB>);
+    CuImg_MakeMultiImageContextType(CuBGR, QT, MultiQtContext<CuBGR>);
+    CuImg_MakeMultiImageContextType(CuRGBA, QT, MultiQtContext<CuRGBA>);
+    CuImg_MakeMultiImageContextType(CuRGBA16, QT, MultiQtContext<CuRGBA16>);
 #endif
 
 #ifdef CU_IMG_HAS_OPENCV
@@ -150,6 +162,9 @@ namespace CuImg
 #endif
 
 #ifdef CU_IMG_HAS_FFMPEG
+    CuImg_MakeImageContextType(CuRGB, FFmpeg, FFmpegContext<CuRGB>);
+    CuImg_MakeImageContextType(CuRGBA, FFmpeg, FFmpegContext<CuRGBA>);
+    CuImg_MakeImageContextType(CuBGR, FFmpeg, FFmpegContext<CuBGR>);
     CuImg_MakeImageContextType(CuRGB, FFmpegSub, FFmpegSubContext<CuRGB>);
     CuImg_MakeImageContextType(CuRGBA, FFmpegSub, FFmpegSubContext<CuRGBA>);
     CuImg_MakeImageContextType(CuBGR, FFmpegSub, FFmpegSubContext<CuBGR>);

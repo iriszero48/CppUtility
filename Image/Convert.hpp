@@ -220,6 +220,12 @@ namespace CuImg
     CuImg_MakeConvertDiscreteBackend(RGBOpacity16, GraphicsMagick);
 #endif
 
+#ifdef CU_IMG_HAS_FFMPEG
+    CuImg_MakeConvertBackend(RGB, FFmpeg);
+    CuImg_MakeConvertBackend(RGBA, FFmpeg);
+    CuImg_MakeConvertBackend(BGR, FFmpeg);
+#endif
+
     namespace Detail
     {
         template <typename RefImage>

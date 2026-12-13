@@ -147,6 +147,21 @@ namespace CuImg::Detail::OCV
 		}
 
 		img.GetContext().Image = ConvertLoadedMat<T>(std::move(buf));
+		{
+			auto &info = img.GetContext().GetInfo();
+			const auto &mat = img.GetContext().Image;
+			info.ImreadFlags = flags;
+			info.Rows = mat.rows;
+			info.Cols = mat.cols;
+			info.Channels = mat.channels();
+			info.Depth = mat.depth();
+			info.Type = mat.type();
+			info.ElemSize = mat.elemSize();
+			info.Step = static_cast<size_t>(mat.step);
+			info.Total = mat.total();
+			info.Continuous = mat.isContinuous();
+			info.Empty = mat.empty();
+		}
 	}
 
 	template <typename T>
