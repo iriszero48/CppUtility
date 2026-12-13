@@ -25,5 +25,3 @@ C++ 工具库。主要模块：
 | Time | `CuTime` | 时间 |
 | Utility | `CuUtil` | 通用工具 |
 | Video | `CuVid` | FFmpeg 音视频 |
-
-API 文档可用项目根目录 `Doxyfile` 生成到 `doxygen_dist/`。
