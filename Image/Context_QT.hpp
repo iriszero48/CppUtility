@@ -7,6 +7,7 @@
  * - @c CU_IMG_HAS_QT
  * @note 需 Qt Gui 模块；格式映射见 @c ToQtFormat 。行跨度用 @c bytesPerLine() 。
  * @note @c Format_RGBA64 与 @c CuRGBA16 在小端上按 R,G,B,A 的 @c uint16 布局对齐。
+ * @note QImage 为隐式共享（COW），bits() 会 detach；多帧/子图用 shared_ptr<QImage> 做真共享。
  */
 
 #ifdef CU_IMG_HAS_QT
@@ -95,7 +96,7 @@ namespace CuImg
     };
 
     template <typename T>
-    /** @brief 以 @c QImage 为底层的连续图像上下文。 */
+    /** @brief 以 @c QImage 为底层的连续图像上下文（单帧拥有）。 */
     struct QtImageContext : IImageContext<QtImageContext<T>, T>, ICreateable<QtImageContext<T>>
     {
         using LoadInfo = QtLoadInfo;
@@ -147,13 +148,13 @@ namespace CuImg
     };
 
     template <typename T>
-    /** @brief Qt 多帧中的单帧视图（非 @c ICreateable）。 */
+    /** @brief Qt 多帧中的单帧视图（非 ICreateable）；与 Multi 共享同一 shared_ptr<QImage>。 */
     struct QtSubContext : IImageContext<QtSubContext<T>, T>
     {
         using LoadInfo = QtLoadInfo;
         using SaveParam = QtSaveParam;
 
-        QImage Img{};
+        std::shared_ptr<QImage> Img{};
         std::shared_ptr<QtShared<T>> shared{};
 
         void EnsureShared()
@@ -162,17 +163,17 @@ namespace CuImg
                 shared = std::make_shared<QtShared<T>>();
         }
 
-        [[nodiscard]] std::uint8_t *DataBytes() { return Img.bits(); }
-        [[nodiscard]] const std::uint8_t *DataBytes() const { return Img.constBits(); }
-        [[nodiscard]] size_t Width() const { return static_cast<size_t>(Img.width()); }
-        [[nodiscard]] size_t Height() const { return static_cast<size_t>(Img.height()); }
-        [[nodiscard]] size_t Size() const { return static_cast<size_t>(Img.sizeInBytes()); }
+        [[nodiscard]] std::uint8_t *DataBytes() { return Img ? Img->bits() : nullptr; }
+        [[nodiscard]] const std::uint8_t *DataBytes() const { return Img ? Img->constBits() : nullptr; }
+        [[nodiscard]] size_t Width() const { return Img ? static_cast<size_t>(Img->width()) : 0; }
+        [[nodiscard]] size_t Height() const { return Img ? static_cast<size_t>(Img->height()) : 0; }
+        [[nodiscard]] size_t Size() const { return Img ? static_cast<size_t>(Img->sizeInBytes()) : 0; }
         [[nodiscard]] size_t Count() const { return Width() * Height(); }
-        [[nodiscard]] size_t Linesize() const { return static_cast<size_t>(Img.bytesPerLine()); }
-        [[nodiscard]] bool Empty() const { return Img.isNull(); }
+        [[nodiscard]] size_t Linesize() const { return Img ? static_cast<size_t>(Img->bytesPerLine()) : 0; }
+        [[nodiscard]] bool Empty() const { return !Img || Img->isNull(); }
 
-        [[nodiscard]] const QImage &Raw() const { return Img; }
-        [[nodiscard]] QImage &Raw() { return Img; }
+        [[nodiscard]] std::shared_ptr<QImage> &Raw() { return Img; }
+        [[nodiscard]] const std::shared_ptr<QImage> &Raw() const { return Img; }
 
         [[nodiscard]] const LoadInfo &GetInfo() const
         {
@@ -203,7 +204,7 @@ namespace CuImg
         using LoadInfo = QtLoadInfo;
         using SaveParam = QtSaveParam;
 
-        std::vector<QImage> Images{};
+        std::vector<std::shared_ptr<QImage>> Images{};
         std::shared_ptr<QtShared<T>> shared = std::make_shared<QtShared<T>>();
 
         MultiQtContext() = default;
@@ -231,14 +232,14 @@ namespace CuImg
             Images.clear();
             Images.reserve(n);
             for (size_t i = 0; i < n; ++i)
-                Images.push_back(QImage(static_cast<int>(width), static_cast<int>(height), Format));
+                Images.push_back(std::make_shared<QImage>(static_cast<int>(width), static_cast<int>(height), Format));
         }
 
         [[nodiscard]] size_t Size() const { return Images.size(); }
         [[nodiscard]] bool Empty() const { return Images.empty(); }
 
-        [[nodiscard]] const std::vector<QImage> &Raw() const { return Images; }
-        [[nodiscard]] std::vector<QImage> &Raw() { return Images; }
+        [[nodiscard]] const std::vector<std::shared_ptr<QImage>> &Raw() const { return Images; }
+        [[nodiscard]] std::vector<std::shared_ptr<QImage>> &Raw() { return Images; }
 
         [[nodiscard]] const LoadInfo &GetInfo() const
         {
@@ -283,7 +284,12 @@ namespace CuImg
             Images.clear();
             Images.reserve(other.Images.size());
             for (const auto &src : other.Images)
-                Images.push_back(src.copy());
+            {
+                if (src)
+                    Images.push_back(std::make_shared<QImage>(src->copy()));
+                else
+                    Images.push_back(nullptr);
+            }
         }
     };
 }
