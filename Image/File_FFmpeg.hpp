@@ -29,10 +29,17 @@ namespace CuImg::Detail::FFmpegImg
 		inline void FillLoadInfoFromDecoder(const CuVid::Decoder<T> &dec, typename FFmpegSubContext<T>::LoadInfo &info)
 		{
 			info = {};
-			const auto *fmt = dec.GetFormatContext();
+			info.Index = dec.Config.VideoIndex;
+			auto *fmt = dec.GetFormatContext();
 			if (!fmt)
 				return;
-			info.Metadata.CopyFrom(fmt->metadata);
+			// Same layout as IvMeta::FillFFmpegLoadInfoFromAvFormat: Dict[i]=stream i.
+			info.Dict.resize(fmt->nb_streams);
+			for (unsigned i = 0; i < fmt->nb_streams; ++i)
+			{
+				const AVStream *st = fmt->streams[i];
+				info.Dict[i].CopyFrom(st ? st->metadata : nullptr);
+			}
 		}
 
 		template <typename T>
@@ -126,6 +133,25 @@ namespace CuImg::Detail::FFmpegImg
 			}
 			enc.Finish();
 		}
+	}
+
+	template <typename T>
+	inline void FFmpegLoadFile(const std::filesystem::path &path, Image<T, Backend::FFmpeg> &img)
+	{
+		auto &ctx = img.GetContext();
+		std::vector<std::shared_ptr<StdContext<T>>> frames;
+		DecodeToImages<T>(path, frames, ctx.GetInfo(), true);
+		if (frames.empty() || !frames.front())
+			throw CuImg_StdException(u8"FFmpeg no frames");
+		ctx.Raw() = std::move(*frames.front());
+	}
+
+	template <typename T>
+	inline void FFmpegSaveFile(const std::filesystem::path &path, const Image<T, Backend::FFmpeg> &img)
+	{
+		auto frame = std::make_shared<StdContext<T>>(img.GetContext().Raw());
+		std::vector<std::shared_ptr<StdContext<T>>> frames{std::move(frame)};
+		EncodeImages<T>(path, frames, img.GetParam());
 	}
 
 	template <typename T>

@@ -21,12 +21,13 @@ namespace CuImg
         OpenCV,            /**< OpenCV Mat 拥有/多图 */
         OpenCVSub,         /**< OpenCV 子图视图 */
         QT,                /**< Qt QImage */
+        QTSub,             /**< Qt 多帧中的单帧视图 */
         wxWidgets,         /**< wxWidgets wxImage（离散） */
         GraphicsMagick,    /**< GraphicsMagick */
         GraphicsMagickSub, /**< GraphicsMagick 子图 */
         LibRaw,            /**< LibRaw 相机 RAW */
         AdobeDng,          /**< Adobe DNG SDK */
-        FFmpeg,            /**< FFmpeg 视频帧序列 */
+        FFmpeg,            /**< FFmpeg 单帧或视频帧序列 */
         FFmpegSub          /**< FFmpeg 单帧子图 */
     };
 };

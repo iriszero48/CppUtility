@@ -390,11 +390,6 @@ namespace CuImg
 			return raw->Param;
 		}
 
-		void Create(const size_t, const size_t)
-		{
-			throw CuImg_StdException(u8"DirectXTexSubContext::Create is not supported");
-		}
-
 		[[nodiscard]] const DirectX::Image *GetDxImage() const
 		{
 			if (!raw || Index >= raw->Image.GetImageCount())

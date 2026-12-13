@@ -259,6 +259,18 @@ namespace CuImg
     CuImg_MakeImage(BGR, QT);
     CuImg_MakeImage(RGBA, QT);
     CuImg_MakeImage(RGBA16, QT);
+    CuImg_MakeImage(Gray, QTSub);
+    CuImg_MakeImage(Gray16, QTSub);
+    CuImg_MakeImage(RGB, QTSub);
+    CuImg_MakeImage(BGR, QTSub);
+    CuImg_MakeImage(RGBA, QTSub);
+    CuImg_MakeImage(RGBA16, QTSub);
+    CuImg_MakeMultiImage(Gray, QT);
+    CuImg_MakeMultiImage(Gray16, QT);
+    CuImg_MakeMultiImage(RGB, QT);
+    CuImg_MakeMultiImage(BGR, QT);
+    CuImg_MakeMultiImage(RGBA, QT);
+    CuImg_MakeMultiImage(RGBA16, QT);
 #endif
 
 #ifdef CU_IMG_HAS_OPENCV
@@ -314,6 +326,9 @@ namespace CuImg
 #endif
 
 #ifdef CU_IMG_HAS_FFMPEG
+    CuImg_MakeImage(RGB, FFmpeg);
+    CuImg_MakeImage(RGBA, FFmpeg);
+    CuImg_MakeImage(BGR, FFmpeg);
     CuImg_MakeImage(RGB, FFmpegSub);
     CuImg_MakeImage(RGBA, FFmpegSub);
     CuImg_MakeImage(BGR, FFmpegSub);

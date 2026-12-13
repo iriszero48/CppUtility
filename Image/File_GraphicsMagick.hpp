@@ -8,9 +8,130 @@
 #include <list>
 #include <memory>
 #include <optional>
+#include <sstream>
+#include <string>
 
 namespace CuImg::Detail::GraphicsMagick
 {
+    inline void FillLoadInfo(const Magick::Image &cim, GraphicsMagickLoadInfo &info)
+    {
+        // Magick++ getters for attributes/profiles are often non-const.
+        auto &im = const_cast<Magick::Image &>(cim);
+        info = {};
+        try
+        {
+            info.Magick = im.magick();
+            info.Comment = im.comment();
+            info.Label = im.label();
+            info.Columns = im.columns();
+            info.Rows = im.rows();
+            info.Depth = im.depth();
+            info.Scene = im.scene();
+            info.AnimationDelay = im.animationDelay();
+            info.AnimationIterations = im.animationIterations();
+            info.Orientation = static_cast<int>(im.orientation());
+            info.ColorSpace = static_cast<int>(im.colorSpace());
+            info.ClassType = static_cast<int>(im.classType());
+            info.ResolutionUnits = static_cast<int>(im.resolutionUnits());
+            {
+                const auto d = im.density();
+                info.DensityX = static_cast<double>(d.width());
+                info.DensityY = static_cast<double>(d.height());
+            }
+            {
+                const auto p = im.page();
+                std::ostringstream oss;
+                oss << p.width() << 'x' << p.height() << '+' << p.xOff() << '+' << p.yOff();
+                info.Page = oss.str();
+            }
+        }
+        catch (...)
+        {
+        }
+
+        // Named attributes via formatExpression dump when available.
+        try
+        {
+            auto dump = im.formatExpression("%[*]");
+            std::istringstream iss(dump);
+            std::string line;
+            while (std::getline(iss, line))
+            {
+                if (line.empty())
+                    continue;
+                const auto eq = line.find('=');
+                if (eq == std::string::npos)
+                {
+                    const auto sp = line.find(' ');
+                    if (sp == std::string::npos)
+                        continue;
+                    info.Attributes.emplace(line.substr(0, sp), line.substr(sp + 1));
+                }
+                else
+                {
+                    info.Attributes.emplace(line.substr(0, eq), line.substr(eq + 1));
+                }
+            }
+        }
+        catch (...)
+        {
+        }
+
+        static const char *kAttrKeys[] = {"comment", "label", "EXIF:Orientation", "EXIF:DateTime",
+                                          "EXIF:Make", "EXIF:Model", "EXIF:Software", nullptr};
+        for (auto **p = kAttrKeys; *p; ++p)
+        {
+            try
+            {
+                const auto v = im.attribute(*p);
+                if (!v.empty())
+                    info.Attributes.emplace(*p, v);
+            }
+            catch (...)
+            {
+            }
+        }
+
+        static const char *kProfiles[] = {"ICM", "ICC", "IPTC", "8BIM", "EXIF", "APP1", "XMP", "iptc",
+                                          "icc", "exif", "xmp", nullptr};
+        for (auto **p = kProfiles; *p; ++p)
+        {
+            try
+            {
+                const Magick::Blob blob = im.profile(*p);
+                if (blob.data() && blob.length() > 0)
+                {
+                    const auto *bytes = static_cast<const std::uint8_t *>(blob.data());
+                    info.Profiles.emplace(
+                        *p, std::vector<std::uint8_t>(bytes, bytes + static_cast<size_t>(blob.length())));
+                }
+            }
+            catch (...)
+            {
+            }
+        }
+
+        try
+        {
+            auto *iter = MagickLib::AllocateImageProfileIterator(im.constImage());
+            if (iter)
+            {
+                const char *name = nullptr;
+                const unsigned char *datum = nullptr;
+                size_t length = 0;
+                while (MagickLib::NextImageProfile(iter, &name, &datum, &length))
+                {
+                    if (name && datum && length > 0 && info.Profiles.find(name) == info.Profiles.end())
+                        info.Profiles.emplace(name, std::vector<std::uint8_t>(datum, datum + length));
+                }
+                MagickLib::DeallocateImageProfileIterator(iter);
+            }
+        }
+        catch (...)
+        {
+        }
+    }
+
     template <typename T>
     inline void GraphicsMagickLoadFile(const std::filesystem::path &path, DiscreteImage<T, Backend::GraphicsMagick> &img)
     {
@@ -36,6 +157,7 @@ namespace CuImg::Detail::GraphicsMagick
             img.GetContext().Img.read(data);
         }
         EnsureImageMatchesPixelType<T>(img.GetContext().Img);
+        FillLoadInfo(img.GetContext().Img, img.GetContext().GetInfo());
     }
 
     template <typename T>
@@ -52,6 +174,8 @@ namespace CuImg::Detail::GraphicsMagick
             EnsureImageMatchesPixelType<T>(im);
             ctx.Images.push_back(std::make_shared<Magick::Image>(std::move(im)));
         }
+        if (!ctx.Images.empty() && ctx.Images.front())
+            FillLoadInfo(*ctx.Images.front(), ctx.GetInfo());
     }
 
     template <typename T>

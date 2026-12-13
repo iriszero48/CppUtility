@@ -82,7 +82,17 @@ namespace CuImg
 
 		struct LoadInfo
 		{
-
+			int ImreadFlags = 0;
+			int Rows = 0;
+			int Cols = 0;
+			int Channels = 0;
+			int Depth = 0;
+			int Type = 0;
+			size_t ElemSize = 0;
+			size_t Step = 0;
+			size_t Total = 0;
+			bool Continuous = false;
+			bool Empty = true;
 		} Info{};
 
 		struct SaveParam
@@ -152,8 +162,8 @@ namespace CuImg
 	};
 
 	template <typename T>
-	/** @brief OpenCV 多图中的子图视图。 */
-	struct OpenCvSubContext : IImageContext<OpenCvSubContext<T>, T>, ICreateable<OpenCvSubContext<T>>
+	/** @brief OpenCV 多图中的子图视图（非 @c ICreateable）。 */
+	struct OpenCvSubContext : IImageContext<OpenCvSubContext<T>, T>
 	{
 		using Type = T;
 		using ChanType = typename T::Type;
@@ -172,12 +182,6 @@ namespace CuImg
 		{
 			if (!shared)
 				shared = std::make_shared<OpenCvShared<T>>();
-		}
-
-		void Create(const size_t width, const size_t height)
-		{
-			CuAssert(width < std::numeric_limits<int>::max() && height < std::numeric_limits<int>::max());
-			Image = cv::Mat(static_cast<int>(height), static_cast<int>(width), GetCvType());
 		}
 
 		[[nodiscard]] const std::uint8_t *DataBytes() const { return Image.data; }

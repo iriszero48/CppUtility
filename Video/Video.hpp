@@ -737,6 +737,7 @@ namespace CuVid
 
             bool FileEof = false;
             bool Eof = false;
+            bool packetPending = false; // pkt read but not yet accepted by avcodec_send_packet
 
             AV::MemoryStream *ms;
             AV::MemoryStreamIoContext *privCtx;
@@ -853,30 +854,48 @@ namespace CuVid
         {
             using namespace Detail;
 
-            int ret = av_read_frame(ctx_.fmtCtx, ctx_.pkt);
-            if (ret == AVERROR_EOF)
+            if (!ctx_.packetPending)
             {
-                ctx_.FileEof = true;
-            }
-            else if (ret < 0)
-            {
-                CuVid__ThrowEx("[av_read_frame] {}", AV::AvStrError(ret));
+                int ret = av_read_frame(ctx_.fmtCtx, ctx_.pkt);
+                if (ret == AVERROR_EOF)
+                {
+                    ctx_.FileEof = true;
+                }
+                else if (ret < 0)
+                {
+                    CuVid__ThrowEx("[av_read_frame] {}", AV::AvStrError(ret));
+                }
+
+                ctx_.currentCodecCtx = nullptr;
+                if (ctx_.pkt->stream_index == Config.VideoIndex)
+                    ctx_.currentCodecCtx = ctx_.videoCtx;
+                else if (ctx_.pkt->stream_index == Config.AudioIndex)
+                    ctx_.currentCodecCtx = ctx_.audioCtx;
+
+                if (!ctx_.currentCodecCtx && !ctx_.FileEof)
+                {
+                    av_packet_unref(ctx_.pkt);
+                    return false;
+                }
+                ctx_.packetPending = true;
             }
 
-            ctx_.currentCodecCtx = nullptr;
-            if (ctx_.pkt->stream_index == Config.VideoIndex)
-                ctx_.currentCodecCtx = ctx_.videoCtx;
-            else if (ctx_.pkt->stream_index == Config.AudioIndex)
-                ctx_.currentCodecCtx = ctx_.audioCtx;
-
-            if (ctx_.currentCodecCtx)
+            if (!ctx_.currentCodecCtx)
             {
-                AV::AvcodecSendPacket(ctx_.currentCodecCtx, ctx_.FileEof ? nullptr : ctx_.pkt);
+                ctx_.packetPending = false;
+                return false;
+            }
+
+            const int ret = avcodec_send_packet(ctx_.currentCodecCtx, ctx_.FileEof ? nullptr : ctx_.pkt);
+            if (ret == AVERROR(EAGAIN))
                 return true;
-            }
+            if (ret < 0)
+                CuVid__ThrowEx("[avcodec_send_packet] {}", AV::AvStrError(ret));
 
-            av_packet_unref(ctx_.pkt);
-            return false;
+            if (!ctx_.FileEof)
+                av_packet_unref(ctx_.pkt);
+            ctx_.packetPending = false;
+            return true;
         }
 
         void SendFrame()
@@ -905,7 +924,9 @@ namespace CuVid
                     }
                     if (ret == AVERROR(EAGAIN))
                     {
-                        av_packet_unref(ctx_.pkt);
+                        // Keep pkt if send has not accepted it yet (packetPending).
+                        if (!ctx_.packetPending)
+                            av_packet_unref(ctx_.pkt);
                         return StreamTypeNone;
                     }
 
