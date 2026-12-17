@@ -125,9 +125,9 @@ namespace CuImg::Detail::DxTex
 
 #ifdef CU_IMG_DIRECTXTEX_USE_WIC
 	inline void DirectXTexWicLoadInfo(IWICMetadataQueryReader *reader,
-									  decltype(DirectXTexSubContext::LoadInfo::WicProps) &dict)
+									  decltype(DirectXTexImageContext::LoadInfo::WicProps) &dict)
 	{
-		for (const auto &kv : CuEnum::Values<DirectXTexSubContext::PhotoProp>())
+		for (const auto &kv : CuEnum::Values<DirectXTexImageContext::PhotoProp>())
 		{
 			const auto k = CuStr::FormatW("System.Photo.{}", CuEnum::ToString(kv));
 
@@ -152,25 +152,25 @@ namespace CuImg::Detail::DxTex
 					continue;
 				}
 
-				DirectXTexSubContext::PropType val;
+				DirectXTexImageContext::PropType val;
 				bool isEmpty = false;
 
 				switch (value.vt)
 				{
 #define CuImg__MakeVtBastType(InfoType, WinType)                                                \
 	{                                                                                    \
-		DirectXTexSubContext::InfoType v;                                                   \
+		DirectXTexImageContext::InfoType v;                                                   \
 		hr = PropVariantTo##WinType(value, &v);                                          \
 		if (FAILED(hr))                                                                  \
 			throw CuImg_DirectXTexException(u8"[PropVariantTo" #WinType "] ", ErrStr(hr)); \
-		val.emplace<DirectXTexSubContext::InfoType>(v);                                     \
+		val.emplace<DirectXTexImageContext::InfoType>(v);                                     \
 	}
 
 				case VT_I1:
-					val.emplace<DirectXTexSubContext::VtI1>(value.cVal);
+					val.emplace<DirectXTexImageContext::VtI1>(value.cVal);
 					break;
 				case VT_UI1:
-					val.emplace<DirectXTexSubContext::VtUi1>(value.bVal);
+					val.emplace<DirectXTexImageContext::VtUi1>(value.bVal);
 					break;
 
 				case VT_I2:
@@ -200,12 +200,12 @@ namespace CuImg::Detail::DxTex
 					hr = PropVariantToBoolean(value, &v);
 					if (FAILED(hr))
 						throw CuImg_DirectXTexException(u8"[PropVariantToBoolean] ", ErrStr(hr));
-					val.emplace<DirectXTexSubContext::VtBool>(v);
+					val.emplace<DirectXTexImageContext::VtBool>(v);
 				}
 				break;
 
 				case VT_R4:
-					val.emplace<DirectXTexSubContext::VtR4>(value.fltVal);
+					val.emplace<DirectXTexImageContext::VtR4>(value.fltVal);
 					break;
 
 				case VT_R8:
@@ -219,7 +219,7 @@ namespace CuImg::Detail::DxTex
 					hr = PropVariantGetStringElem(value, 0, &pszValue);
 					if (FAILED(hr))
 						throw CuImg_DirectXTexException(u8"[PropVariantGetStringElem] ", ErrStr(hr));
-					val.emplace<DirectXTexSubContext::VtWStr>(pszValue);
+					val.emplace<DirectXTexImageContext::VtWStr>(pszValue);
 					CoTaskMemFree(pszValue);
 				}
 				break;
@@ -229,7 +229,7 @@ namespace CuImg::Detail::DxTex
 				case VT_ARRAY | VT_LPWSTR:
 				case VT_ARRAY | VT_BSTR:
 				{
-					DirectXTexSubContext::VtWStrArray buf;
+					DirectXTexImageContext::VtWStrArray buf;
 					const auto cElem = PropVariantGetElementCount(value);
 					for (UINT iElem = 0; iElem < cElem; ++iElem)
 					{
@@ -241,7 +241,7 @@ namespace CuImg::Detail::DxTex
 						buf.emplace_back(pszValue);
 						CoTaskMemFree(pszValue);
 					}
-					val.emplace<DirectXTexSubContext::VtWStrArray>(std::move(buf));
+					val.emplace<DirectXTexImageContext::VtWStrArray>(std::move(buf));
 				}
 				break;
 
@@ -253,7 +253,7 @@ namespace CuImg::Detail::DxTex
 					if (FAILED(hr))
 						throw CuImg_DirectXTexException(u8"[PropVariantToFileTime] ", ErrStr(hr));
 
-					val.emplace<DirectXTexSubContext::VtTime>(std::chrono::file_clock::duration(
+					val.emplace<DirectXTexImageContext::VtTime>(std::chrono::file_clock::duration(
 						static_cast<int64_t>(ftModified.dwHighDateTime) << 32 | ftModified.dwLowDateTime));
 				}
 				break;
@@ -262,19 +262,19 @@ namespace CuImg::Detail::DxTex
 				case VT_VECTOR | VT_UI1:
 				{
 					const auto cElem = PropVariantGetElementCount(value);
-					DirectXTexSubContext::VtUi1Array buf(cElem);
+					DirectXTexImageContext::VtUi1Array buf(cElem);
 					CuAssert(buf.size() < UINT_MAX);
 					hr = PropVariantToBuffer(value, buf.data(), static_cast<UINT>(buf.size()));
 					if (FAILED(hr))
 						throw CuImg_DirectXTexException(u8"[PropVariantToBuffer] ", ErrStr(hr));
-					val.emplace<DirectXTexSubContext::VtUi1Array>(std::move(buf));
+					val.emplace<DirectXTexImageContext::VtUi1Array>(std::move(buf));
 				}
 				break;
 				case VT_BLOB:
 				{
-					DirectXTexSubContext::VtUi1Array buf(value.blob.cbSize);
+					DirectXTexImageContext::VtUi1Array buf(value.blob.cbSize);
 					std::copy_n(value.blob.pBlobData, buf.size(), buf.begin());
-					val.emplace<DirectXTexSubContext::VtUi1Array>(std::move(buf));
+					val.emplace<DirectXTexImageContext::VtUi1Array>(std::move(buf));
 				}
 				break;
 
@@ -383,7 +383,18 @@ namespace CuImg::Detail::DxTex
 			}
 		}
 
-		ctx.Raw()->Image = std::move(raw);
+		ctx.Raw().Image = std::move(raw);
+	}
+
+	/** @brief 单图加载；多图文件只保留第一张。 */
+	inline void DirectXTexLoadFile(const std::filesystem::path &path, ImageRGBA_DirectXTex &img)
+	{
+		MultiImageRGBA_DirectXTex multi{};
+		multi.GetInfo().SkipLoadWicProps = img.GetInfo().SkipLoadWicProps;
+		DirectXTexLoadFile(path, multi);
+		img.GetInfo() = multi.GetInfo();
+		img.GetParam() = multi.GetParam();
+		img.GetContext().AdoptFirstOnly(std::move(multi.GetContext().Raw().Image));
 	}
 
 #ifdef CU_IMG_DIRECTXTEX_USE_WIC
@@ -470,12 +481,12 @@ namespace CuImg::Detail::DxTex
 
 	CuImg__MakeWicWriteVariantBase(double, Double);
 
-	CuImg__MakeWicWriteVariantBaseArray(DirectXTexSubContext::VtUi1Array, Buffer);
+	CuImg__MakeWicWriteVariantBaseArray(DirectXTexImageContext::VtUi1Array, Buffer);
 
 	template <>
-	struct DirectXTexWicWriteVariant<DirectXTexSubContext::VtWStr>
+	struct DirectXTexWicWriteVariant<DirectXTexImageContext::VtWStr>
 	{
-		void operator()(VARIANT &var, const DirectXTexSubContext::VtWStr &val) const
+		void operator()(VARIANT &var, const DirectXTexImageContext::VtWStr &val) const
 		{
 			if (const auto hr = InitVariantFromString(val.c_str(), &var); FAILED(hr))
 				throw CuImg_DirectXTexException(u8"[InitVariantFromString] ", ErrStr(hr));
@@ -483,9 +494,9 @@ namespace CuImg::Detail::DxTex
 	};
 
 	template <>
-	struct DirectXTexWicWriteVariant<DirectXTexSubContext::VtWStrArray>
+	struct DirectXTexWicWriteVariant<DirectXTexImageContext::VtWStrArray>
 	{
-		void operator()(VARIANT &var, const DirectXTexSubContext::VtWStrArray &val) const
+		void operator()(VARIANT &var, const DirectXTexImageContext::VtWStrArray &val) const
 		{
 			std::vector<const wchar_t *> data{};
 			for (const auto &str : val)
@@ -500,9 +511,9 @@ namespace CuImg::Detail::DxTex
 	CuImg__MakeWicWriteVariantBase(bool, Boolean);
 
 	template <>
-	struct DirectXTexWicWriteVariant<DirectXTexSubContext::VtTime>
+	struct DirectXTexWicWriteVariant<DirectXTexImageContext::VtTime>
 	{
-		void operator()(VARIANT &var, const DirectXTexSubContext::VtTime &val) const
+		void operator()(VARIANT &var, const DirectXTexImageContext::VtTime &val) const
 		{
 			const auto ts = val.time_since_epoch().count();
 			const FILETIME ft{static_cast<DWORD>(ts & 0xffffffff), static_cast<DWORD>(ts >> 32)};
@@ -592,7 +603,7 @@ namespace CuImg::Detail::DxTex
 		return v;
 	}
 
-	inline void DirectXTexWicSaveParam(IPropertyBag2 *pb, const DirectXTexSubContext::SaveParam &params,
+	inline void DirectXTexWicSaveParam(IPropertyBag2 *pb, const DirectXTexImageContext::SaveParam &params,
 									   const WicParam codec)
 	{
 #define CuImg__MakeWriteProp(codec, prop) DirectXTexWicWriteProp(pb, L"" #prop, params.codec.prop)
@@ -715,7 +726,7 @@ namespace CuImg::Detail::DxTex
 
 		const auto ext = CuStr::ToLower(path.extension().string());
 		const auto &param = imgs.GetContext().GetParam();
-		const auto *src = imgs.Raw()->Image.GetImages();
+		const auto *src = imgs.Raw().Image.GetImages();
 
 		DirectX::ScratchImage premulted{};
 		DirectX::ScratchImage compressed{};
@@ -837,5 +848,24 @@ namespace CuImg::Detail::DxTex
             throw Exception(u8"Unsupported Image Format");
 #endif
 		}
+	}
+
+	/** @brief 单图保存（内部转多图路径，始终只有一帧）。 */
+	inline void DirectXTexSaveFile(const std::filesystem::path &path, const ImageRGBA_DirectXTex &img)
+	{
+		if (img.Empty())
+			throw CuImg_DirectXTexException(u8"DirectXTexSaveFile: empty image");
+
+		MultiImageRGBA_DirectXTex multi{};
+		multi.GetInfo() = img.GetInfo();
+		multi.GetParam() = img.GetParam();
+		multi.GetContext().Create(1, img.Width(), img.Height());
+		const auto rowBytes = img.Width() * CuRGBA::ColorSize();
+		auto *dst = multi.GetContext().Raw().Image.GetImages();
+		if (!dst || !dst->pixels)
+			throw CuImg_DirectXTexException(u8"DirectXTexSaveFile: empty ScratchImage");
+		for (size_t y = 0; y < img.Height(); ++y)
+			std::memcpy(dst->pixels + y * dst->rowPitch, img.DataBytes() + y * img.Linesize(), rowBytes);
+		DirectXTexSaveFile(path, multi);
 	}
 }

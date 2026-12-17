@@ -8,13 +8,17 @@
 #include <filesystem>
 #include <vector>
 
+/**
+ * @namespace CuDirectory
+ * @brief 目录文件枚举与遍历。
+ */
 namespace CuDirectory
 {
+	/** @brief @c GetFiles 遍历选项位标志。 */
 	enum IteratorOptions
 	{
-		IteratorOptions_None = 0,
-
-		IteratorOptions_RecurseSubdirectories = 1 << 0,
+		IteratorOptions_None = 0, /**< 仅当前目录 */
+		IteratorOptions_RecurseSubdirectories = 1 << 0, /**< 递归子目录 */
 	};
 
 	namespace Detail
@@ -45,6 +49,12 @@ namespace CuDirectory
 		}
 	}
 
+	/**
+	 * @brief 列出目录下常规文件路径（可按选项递归）。
+	 * @param[in] path 目录路径
+	 * @param[in] options 遍历选项（如是否递归子目录）
+	 * @return 常规文件路径列表
+	 */
 	inline std::vector<std::filesystem::path> GetFiles(const std::filesystem::path &path, IteratorOptions options = IteratorOptions_None)
 	{
 		std::vector<std::filesystem::path> files;

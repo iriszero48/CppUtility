@@ -18,6 +18,10 @@
 #include "../Utility/Utility.hpp"
 #include "../Exception/Except.hpp"
 
+/**
+ * @namespace CuEnum
+ * @brief 编译期枚举元数据与字符串互转。
+ */
 namespace CuEnum
 {
     namespace Detail
@@ -73,26 +77,46 @@ namespace CuEnum
         };
     }
 
-    class Exception : public std::runtime_error
+    /** @brief 枚举解析失败时抛出。 */
+        class Exception : public std::runtime_error
     {
     public:
         using std::runtime_error::runtime_error;
     };
 
+    /**
+     * @brief 枚举值转字符串视图。
+     * @tparam T 已注册反射的枚举类型。
+     * @param[in] in 枚举常量。
+     * @return 对应名称；无匹配时为空视图。
+     */
     template <typename T>
-    constexpr std::string_view ToString(const T in)
+        constexpr std::string_view ToString(const T in)
     {
         return Impl::EnumToString<T>{}(in);
     }
 
+    /**
+     * @brief 字符串转枚举。
+     * @tparam T 枚举类型。
+     * @param[in] str 枚举名（大小写敏感）。
+     * @return 成功为枚举值，否则 @c std::nullopt 。
+     */
     template <typename T>
-    constexpr std::optional<T> FromString(const std::string_view &str)
+        constexpr std::optional<T> FromString(const std::string_view &str)
     {
         return Impl::EnumFromString<T>{}(str);
     }
 
+    /**
+     * @brief @c FromString 的失败抛异常版本。
+     * @tparam T 枚举类型。
+     * @param[in] str 枚举名。
+     * @return 解析得到的枚举值。
+     * @throws Exception 名称不在元表中时。
+     */
     template <typename T>
-    T TryFromString(const std::string_view &str)
+        T TryFromString(const std::string_view &str)
     {
         const auto v = FromString<T>(str);
         if (!v)
@@ -103,20 +127,37 @@ namespace CuEnum
         return *v;
     }
 
+    /**
+     * @brief 所有枚举常量数组。
+     * @tparam T 枚举类型。
+     * @return 编译期 @c std::array 。
+     */
     template <typename T>
-    constexpr decltype(auto) Values()
+        constexpr decltype(auto) Values()
     {
         return Impl::EnumValues<T>{}();
     }
 
+    /**
+     * @brief 与 @c Values 对应的名称数组。
+     * @tparam T 枚举类型。
+     * @return @c string_view 名称数组。
+     */
     template <typename T>
-    constexpr decltype(auto) Strings()
+        constexpr decltype(auto) Strings()
     {
         return Impl::EnumStrings<T>{}();
     }
 
+    /**
+     * @brief 由逗号分隔元字符串计算项数。
+     * @tparam T 字符类型。
+     * @tparam S 缓冲区长度。
+     * @param[in] str 元字符串数组。
+     * @return 枚举项个数。
+     */
     template <typename T, size_t S>
-    constexpr size_t GetMetaTableSize(const std::array<T, S> &str)
+        constexpr size_t GetMetaTableSize(const std::array<T, S> &str)
     {
         size_t count = 0;
         for (size_t i = 0; i != S - 1; ++i)
@@ -130,13 +171,23 @@ namespace CuEnum
     }
 
     template <typename T>
-    struct MetaRecord
+    /** @brief 元表中的一行：值与名称切片偏移。 */
+        struct MetaRecord
     {
-        T Value;
-        size_t Begin;
-        size_t End;
+        T Value;      /**< 枚举底层数值。 */
+        size_t Begin; /**< 名称在元字符串中的起始偏移。 */
+        size_t End;   /**< 名称在元字符串中的尾后偏移。 */
     };
 
+    /**
+     * @brief 由逗号分隔的枚举元字符串构建元数据表。
+     * @tparam Count 枚举项数量（与 @c GetMetaTableSize 一致）。
+     * @tparam EnumT 枚举类型。
+     * @tparam T 元字符串字符类型。
+     * @tparam S 元字符串数组长度。
+     * @param[in] str 修剪后的元字符串数组。
+     * @return 每项含底层值与名称在 @p str 中的偏移区间。
+     */
     template <size_t Count, typename EnumT, typename T, size_t S>
     constexpr auto GetMetaTable(const std::array<T, S> &str)
     {
@@ -203,6 +254,9 @@ namespace CuEnum
     }
 }
 
+/**
+ * @brief 定义枚举并生成反射元数据（底层类型 @p type ）。
+ */
 #define CuEnum_MakeEnumDefWithType(enumName, type, ...)                                                              \
     enum class enumName : type                                                                                       \
     {                                                                                                                \
@@ -220,8 +274,10 @@ namespace CuEnum
     static constexpr auto CuEnum_##enumName##_MetaTable =                                                            \
         CuEnum::GetMetaTable<CuEnum_##enumName##_MetaTableSize, enumName>(CuEnum_##enumName##_TrimString)
 
+/** @brief 以 @c int 为底层的 @c CuEnum_MakeEnumDefWithType 。 */
 #define CuEnum_MakeEnumDef(enumName, ...) CuEnum_MakeEnumDefWithType(enumName, int, __VA_ARGS__)
 
+/** @brief 为已定义枚举特化 @c ToString/FromString/Values/Strings 。 */
 #define CuEnum_MakeEnumSpec(namespaceName, enumName)                                                                       \
     template <>                                                                                                            \
     struct CuEnum::Impl::EnumToString<namespaceName::enumName>                                                             \
@@ -287,8 +343,18 @@ namespace CuEnum
         }                                                                                                                  \
     }
 
+/**
+ * @brief 定义枚举并注册反射（同命名空间内使用 @c CuEnum_MakeEnumSpec(, name) ）。
+ * @par Usage
+ * @code
+ * CuEnum_MakeEnum(Color, Red, Green, Blue);
+ * CuEnum_MakeEnumSpec(, Color);
+ * auto s = CuEnum::ToString(Color::Red);
+ * @endcode
+ */
 #define CuEnum_MakeEnumWithType(enumName, type, ...)         \
     CuEnum_MakeEnumDefWithType(enumName, type, __VA_ARGS__); \
     CuEnum_MakeEnumSpec(, enumName)
 
+/** @brief @c int 底层版 @c CuEnum_MakeEnumWithType 。 */
 #define CuEnum_MakeEnum(enumName, ...) CuEnum_MakeEnumWithType(enumName, int, __VA_ARGS__)

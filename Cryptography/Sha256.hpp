@@ -8,6 +8,10 @@
 #include "IHashAlgorithm.hpp"
 #include "Bit/Bit.hpp"
 
+/**
+ * @namespace CuCrypto
+ * @brief 哈希、对称加密与多种二进制/文本编码。
+ */
 namespace CuCrypto
 {
 	using CuBit::Endian;
@@ -57,11 +61,14 @@ namespace CuCrypto
 		}
 	}
 
+	/** @brief SHA-256 哈希实现。 */
 	class Sha256 : public IHashAlgorithm<Sha256, std::array<uint8_t, 32>>
 	{
 	public:
+		/** @brief 32 字节摘要数组类型。 */
 		using HashValueType = HashValueType;
 
+		/** @brief 构造并初始化为 SHA-256 标准初始向量。 */
 		Sha256() : data_({{0x6a09e667u,
 						  0xbb67ae85u,
 						  0x3c6ef372u,
@@ -71,6 +78,11 @@ namespace CuCrypto
 						  0x1f83d9abu,
 						  0x5be0cd19u}}) {}
 
+		/**
+		 * @brief 追加输入字节更新内部状态。
+		 * @param[in] buf 数据指针。
+		 * @param[in] len 字节长度。
+		 */
 		void AppendCore(const std::uint8_t *buf, std::uint64_t len)
 		{
 			if (bufferLen_ != 0)
@@ -100,6 +112,10 @@ namespace CuCrypto
 				std::copy_n(buf + nByte, bufferLen_, buffer_);
 		}
 
+		/**
+		 * @brief 完成 SHA-256 计算并返回摘要。
+		 * @return 256 位摘要包装对象。
+		 */
 		HashType Digest() const
 		{
 			using namespace CuBit;
@@ -144,13 +160,22 @@ namespace CuCrypto
 		}
 
 	private:
+		/** @brief SHA-256 状态与字节视图同体存储。 */
 		union DigestData
 		{
+			/** @brief 八个字级累加器视图。 */
 			struct Integer
 			{
-				std::uint32_t A, B, C, D, E, F, G, H;
+				std::uint32_t A; ///< 累加器 A。
+				std::uint32_t B; ///< 累加器 B。
+				std::uint32_t C; ///< 累加器 C。
+				std::uint32_t D; ///< 累加器 D。
+				std::uint32_t E; ///< 累加器 E。
+				std::uint32_t F; ///< 累加器 F。
+				std::uint32_t G; ///< 累加器 G。
+				std::uint32_t H; ///< 累加器 H。
 			} DWord;
-			std::uint8_t Word[32];
+			std::uint8_t Word[32]; ///< 32 字节摘要视图。
 		};
 
 		DigestData data_;

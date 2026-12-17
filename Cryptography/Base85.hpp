@@ -10,6 +10,10 @@
 
 #include <array>
 
+/**
+ * @namespace CuCrypto
+ * @brief 哈希、对称加密与多种二进制/文本编码。
+ */
 namespace CuCrypto
 {
 	namespace Detail::Base85
@@ -147,16 +151,37 @@ namespace CuCrypto
 			}
 		}
 
+		/**
+		 * @brief Base85 族编解码 CRTP 基类。
+		 * @tparam Tab 85 字符查表。
+		 * @tparam ReplaceZeros 全零 32 位块是否编码为单字符 @c z 。
+		 */
 		template <std::array<char, 86> Tab, bool ReplaceZeros>
 		class Base85Base : public IEncoding<Base85Base<Tab, ReplaceZeros>>
 		{
 		public:
+			/**
+			 * @brief 编码核心（调用 @c Detail::Base85::Encode ）。
+			 * @tparam SIt 源迭代器。
+			 * @tparam DIt 目标迭代器。
+			 * @param[in] begin 源起点。
+			 * @param[in] end 源终点。
+			 * @param[out] dest 编码输出起点。
+			 */
 			template <typename SIt, typename DIt>
 			void EncodeCore(SIt begin, SIt end, DIt dest)
 			{
 				Base85::Encode<Tab, ReplaceZeros>(begin, end, dest);
 			}
 
+			/**
+			 * @brief 解码核心（调用 @c Detail::Base85::Decode ）。
+			 * @tparam SIt 源迭代器。
+			 * @tparam DIt 目标迭代器。
+			 * @param[in] begin 编码数据起点。
+			 * @param[in] end 编码数据终点。
+			 * @param[out] dest 解码输出起点。
+			 */
 			template <typename SIt, typename DIt>
 			void DecodeCore(SIt begin, SIt end, DIt dest)
 			{
@@ -165,5 +190,6 @@ namespace CuCrypto
 		};
 	}
 
+	/** @brief 标准 Base85 编解码类型别名。 */
 	using Base85 = Detail::Base85::Base85Base<Detail::Base85::Table, false>;
 }

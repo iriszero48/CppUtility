@@ -50,47 +50,59 @@ namespace CuImg
 		static_assert(std::is_same_v<T, CuRGB> || std::is_same_v<T, CuRGB16>,
 					  "LibRawContext supports CuRGB / CuRGB16");
 
-		using ChanType = typename T::Type;
+		using ChanType = typename T::Type; /**< 像素分量类型 */
 
+		/** @brief 处理后位图与 LibRaw 元数据快照。 */
 		struct LoadInfo
 		{
-			ushort Colors = 0;
-			ushort Bits = 0;
-			LibRaw_image_formats Type = LIBRAW_IMAGE_BITMAP;
+			ushort Colors = 0;                       /**< [out] 通道数 */
+			ushort Bits = 0;                         /**< [out] 每通道位数 */
+			LibRaw_image_formats Type = LIBRAW_IMAGE_BITMAP; /**< [out] 图像格式枚举 */
 
-			/// @c imgdata 侧可安全拷贝的元数据快照（指针字段已置空）。
-			libraw_image_sizes_t Sizes{};
-			libraw_imgother_t Other{};
-			libraw_iparams_t IData{};
-			libraw_lensinfo_t Lens{};
-			libraw_shootinginfo_t ShootingInfo{};
-		} Info{};
+			libraw_image_sizes_t Sizes{};            /**< [out] 尺寸信息（指针字段已清空） */
+			libraw_imgother_t Other{};               /**< [out] 其它拍摄信息 */
+			libraw_iparams_t IData{};                /**< [out] 相机/IP 参数 */
+			libraw_lensinfo_t Lens{};                /**< [out] 镜头信息 */
+			libraw_shootinginfo_t ShootingInfo{};    /**< [out] 拍摄参数 */
+		} Info{}; /**< [inout] 加载/解码元数据 */
 
+		/** @brief LibRaw 上下文不支持写回 RAW；占位结构。 */
 		struct SaveParam
 		{
-		} Param{};
+		} Param{}; /**< [inout] 保存占位 */
 
-		libraw_processed_image_t *Processed = nullptr;
+		libraw_processed_image_t *Processed = nullptr; /**< [inout] LibRaw 分配的处理后位图；析构时 @c dcraw_clear_mem */
 
+		/** @brief 默认构造空上下文。 */
 		LibRawContext() = default;
 
+		/** @brief 深拷贝处理后图像。 @param[in] ctx 源上下文 */
 		LibRawContext(const LibRawContext &ctx) { copy(ctx); }
+		/** @brief 移动构造。 @param[in] ctx 源上下文 */
 		LibRawContext(LibRawContext &&ctx) noexcept { move(std::move(ctx)); }
 
+		/** @brief 深拷贝赋值。 @param[in] ctx 源上下文 @return *this */
 		LibRawContext &operator=(const LibRawContext &ctx)
 		{
 			copy(ctx);
 			return *this;
 		}
 
+		/** @brief 移动赋值。 @param[in] ctx 源上下文 @return *this */
 		LibRawContext &operator=(LibRawContext &&ctx) noexcept
 		{
 			move(std::move(ctx));
 			return *this;
 		}
 
+		/** @brief 释放处理后位图。 */
 		~LibRawContext() { reset(); }
 
+		/**
+		 * @brief 分配 LibRaw 处理后位图缓冲。
+		 * @param[in] width 宽度
+		 * @param[in] height 高度
+		 */
 		void Create(const size_t width, const size_t height)
 		{
 			CuAssert(width < std::numeric_limits<ushort>::max() && height < std::numeric_limits<ushort>::max());
@@ -117,7 +129,10 @@ namespace CuImg
 			Info.Type = Processed->type;
 		}
 
-		// Take ownership of a LibRaw-allocated processed image.
+		/**
+		 * @brief 接管 LibRaw 分配的处理后图像（释放旧缓冲）。
+		 * @param[in] processed @c libraw_processed_image_t 指针；可为空表示清空
+		 */
 		void Adopt(libraw_processed_image_t *processed)
 		{
 			reset();
@@ -135,27 +150,41 @@ namespace CuImg
 			Info.Type = Processed->type;
 		}
 
+		/** @brief 像素区起始字节指针。 @return 见 @brief 。 */
 		[[nodiscard]] const std::uint8_t *DataBytes() const
 		{
 			return Processed ? reinterpret_cast<const std::uint8_t *>(Processed->data) : nullptr;
 		}
+		/** @brief 像素区起始字节指针。 @return 见 @brief 。 */
 		[[nodiscard]] std::uint8_t *DataBytes()
 		{
 			return Processed ? reinterpret_cast<std::uint8_t *>(Processed->data) : nullptr;
 		}
+		/** @brief 图像宽度（像素）。 @return 见 @brief 。 */
 		[[nodiscard]] size_t Width() const { return Processed ? Processed->width : 0; }
+		/** @brief 图像高度（像素）。 @return 见 @brief 。 */
 		[[nodiscard]] size_t Height() const { return Processed ? Processed->height : 0; }
+		/** @brief 像素区总字节数。 @return 见 @brief 。 */
 		[[nodiscard]] size_t Size() const { return Linesize() * Height(); }
+		/** @brief 像素总数。 @return 见 @brief 。 */
 		[[nodiscard]] size_t Count() const { return Width() * Height(); }
+		/** @brief 单行字节跨度。 @return 见 @brief 。 */
 		[[nodiscard]] size_t Linesize() const { return Width() * T::ColorSize(); }
+		/** @brief 是否无有效图像数据。 @return 见 @brief 。 */
 		[[nodiscard]] bool Empty() const { return Processed == nullptr; }
 
+		/** @brief 后端原生对象。 @return 见 @brief 。 */
 		[[nodiscard]] const libraw_processed_image_t *Raw() const { return Processed; }
+		/** @brief 后端原生对象。 @return 见 @brief 。 */
 		[[nodiscard]] libraw_processed_image_t *Raw() { return Processed; }
 
+		/** @brief 加载侧信息。 @return 见 @brief 。 */
 		[[nodiscard]] const LoadInfo &GetInfo() const { return Info; }
+		/** @brief 加载侧信息。 @return 见 @brief 。 */
 		[[nodiscard]] LoadInfo &GetInfo() { return Info; }
+		/** @brief 保存参数。 @return 见 @brief 。 */
 		[[nodiscard]] const SaveParam &GetParam() const { return Param; }
+		/** @brief 保存参数。 @return 见 @brief 。 */
 		[[nodiscard]] SaveParam &GetParam() { return Param; }
 
 	private:

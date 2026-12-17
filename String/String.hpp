@@ -6,6 +6,11 @@
  * @note 有 @c __cpp_lib_char8_t 时定义 @c CU_STR_USE_CHAR8 ，底层用 @c std::u8string 。
  */
 
+/**
+ * @namespace CuStr
+ * @brief 多编码字符串操作、@c ToString 、类 @c std::format 的 @c Format ，以及 UTF-8 辅助类型。
+ */
+
 #include <algorithm>
 #include <cctype>
 #include <charconv>
@@ -41,11 +46,16 @@
 
 namespace CuStr
 {
+    /** @brief 库版本号，元素依次为 major、minor、patch、build。 */
     constexpr int Version[]{1, 0, 0, 0};
 
     class U8String;
     class U8StringView;
 
+    /**
+     * @brief 当前编译配置下的 UTF-8 字符串类型。
+     * @details 定义了 @c CU_STR_USE_CHAR8 时为 @c std::u8string ，否则为 @c CuStr::U8String 。
+     */
     using U8StringType =
 #ifdef CU_STR_USE_CHAR8
             std::u8string;
@@ -53,6 +63,10 @@ namespace CuStr
             U8String;
 #endif
 
+    /**
+     * @brief 当前编译配置下的 UTF-8 字符串视图类型。
+     * @details 定义了 @c CU_STR_USE_CHAR8 时为 @c std::u8string_view ，否则为 @c CuStr::U8StringView 。
+     */
     using U8StringViewType =
 #ifdef CU_STR_USE_CHAR8
             std::u8string_view;
@@ -60,19 +74,32 @@ namespace CuStr
             U8StringView;
 #endif
 
+    /**
+     * @brief 语义为 UTF-8 的 @c char 字符串（无 @c char8_t 时由本类型承担；有 @c char8_t 时见 @c U8StringType ）。
+     * @details 继承 @c std::basic_string<char> ，可与 @c std::filesystem::path 互转（无 @c char8_t 时提供到 @c path 的转换）。
+     */
     class U8String : public std::basic_string<char>
     {
     public:
         using std::basic_string<char>::basic_string;
 
+        /**
+         * @brief 从“脏”UTF-8 字节串构造（按 @c std::string 原样拷贝，不做校验）。
+         * @param[in] dirtyU8 原始 UTF-8 字节，存储为 @c char 序列。
+         */
         U8String(const std::string& dirtyU8) : std::basic_string<char>::basic_string(dirtyU8.c_str(), dirtyU8.length())
         {
 
         }
 
+        /** @brief 从 UTF-8 视图构造。 */
         U8String(U8StringView);
 
 #ifndef CU_STR_USE_CHAR8
+        /**
+         * @brief 转为本机路径（经 @c std::filesystem::u8path ）。
+         * @return 文件系统路径对象。
+         */
         operator std::filesystem::path() const
         {
             return std::filesystem::u8path(std::string_view{data(), size()});
@@ -80,17 +107,29 @@ namespace CuStr
 #endif
     };
 
+    /**
+     * @brief 语义为 UTF-8 的只读字符串视图。
+     * @details 继承 @c std::basic_string_view<char> ；无 @c char8_t 时可隐式转为 @c std::filesystem::path 。
+     */
     class U8StringView : public std::basic_string_view<char>
     {
     public:
         using std::basic_string_view<char>::basic_string_view;
 
+        /**
+         * @brief 从 @c U8String 构造视图。
+         * @param[in] str 源 UTF-8 字符串。
+         */
         U8StringView(const U8String& str) : std::basic_string_view<char>(str.c_str(), str.length())
         {
 
         }
 
 #ifndef CU_STR_USE_CHAR8
+        /**
+         * @brief 转为本机路径（经 @c std::filesystem::u8path ）。
+         * @return 文件系统路径对象。
+         */
         operator std::filesystem::path() const
         {
             return std::filesystem::u8path(std::string_view{data(), size()});
@@ -98,8 +137,16 @@ namespace CuStr
 #endif
     };
 
+    /**
+     * @brief @c U8StringView 到 @c U8String 的构造函数实现。
+     * @param[in] str UTF-8 视图。
+     */
     inline U8String::U8String(U8StringView str) : U8String(std::string(str.data(), str.length())) {}
 
+    /**
+     * @brief 判断 @c T 是否为某一窄/宽字符标量类型（@c char / @c wchar_t / @c char8_t / @c char16_t / @c char32_t ）。
+     * @tparam T 待测类型。
+     */
     template <typename T>
     struct IsChar : std::integral_constant<bool, std::is_same_v<T, std::string::value_type> || std::is_same_v<
 	                                           T, std::wstring::value_type> ||
@@ -110,6 +157,7 @@ namespace CuStr
     {
     };
 
+    /** @brief @c IsChar<T>::value 的变量模板别名。 */
     template <typename T>
     inline constexpr auto IsCharV = IsChar<T>::value;
 
@@ -413,15 +461,40 @@ namespace CuStr
     };
     } // namespace _Detail
 
+    /**
+     * @brief 判断 @c T 是否为 @c char 字符串或 C 字符串。
+     * @tparam T 待测类型。
+     * @return 匹配 @c char 串类型时为 @c true 。
+     */
     template <typename T>
     [[nodiscard]] constexpr bool IsCharString() { return _Detail::IsTypeString<char, T>(); }
+    /**
+     * @brief 判断 @c T 是否为 @c wchar_t 字符串或宽 C 字符串。
+     * @tparam T 待测类型。
+     * @return 匹配 @c wchar_t 串类型时为 @c true 。
+     */
     template <typename T>
     [[nodiscard]] constexpr bool IsWCharString() { return _Detail::IsTypeString<wchar_t, T>(); }
+    /**
+     * @brief 判断 @c T 是否为 @c char16_t 字符串或对应 C 字符串。
+     * @tparam T 待测类型。
+     * @return 匹配 @c char16_t 串类型时为 @c true 。
+     */
     template <typename T>
     [[nodiscard]] constexpr bool IsChar16String() { return _Detail::IsTypeString<char16_t, T>(); }
+    /**
+     * @brief 判断 @c T 是否为 @c char32_t 字符串或对应 C 字符串。
+     * @tparam T 待测类型。
+     * @return 匹配 @c char32_t 串类型时为 @c true 。
+     */
     template <typename T>
     [[nodiscard]] constexpr bool IsChar32String() { return _Detail::IsTypeString<char32_t, T>(); }
 #ifdef CU_STR_USE_CHAR8
+    /**
+     * @brief 判断 @c T 是否为 @c char8_t 字符串或对应 C 字符串。
+     * @tparam T 待测类型。
+     * @return 匹配 @c char8_t 串类型时为 @c true 。
+     */
     template <typename T>
     [[nodiscard]] constexpr bool IsChar8String()
     {
@@ -429,6 +502,11 @@ namespace CuStr
     }
 #endif
 
+    /**
+     * @brief 判断 @c T 是否为任意支持的字符串类型。
+     * @tparam T 待测类型。
+     * @return 为任一受支持串类型时为 @c true 。
+     */
     template <typename T>
     [[nodiscard]] constexpr bool IsString()
     {
@@ -441,12 +519,25 @@ namespace CuStr
 
 #pragma region UpperLower
 
+    /**
+     * @brief 就地转换为大写（使用 C locale 的 @c toupper ）。
+     * @tparam Str 可修改的字符串类型。
+     * @param[inout] string 输入并原地修改的字符串。
+     */
     template <typename Str>
     void Upper(Str &string)
     {
         std::transform(string.begin(), string.end(), string.begin(), static_cast<int (*)(int)>(std::toupper));
     }
 
+    /**
+     * @brief 转为大写并以 @c Ret 编码返回新字符串。
+     * @tparam Ret 返回的字符串类型（如 @c std::string ）。
+     * @tparam Str 输入字符串类型。
+     * @param[in] str 源字符串。
+     * @return 大写副本。
+     * @note 另有按编码命名的 @c ToUpper 、@c ToUpperW 、@c ToUpperU8 等便捷重载。
+     */
     template <typename Ret, typename Str>
     [[nodiscard]] Ret ToUpperAs(const Str &str)
     {
@@ -460,12 +551,25 @@ namespace CuStr
 
     CuStr__Suit3(CuStr__Args1, ToUpperAs, ToUpper);
 
+    /**
+     * @brief 就地转换为小写（使用 C locale 的 @c tolower ）。
+     * @tparam Str 可修改的字符串类型。
+     * @param[inout] string 输入并原地修改的字符串。
+     */
     template <typename Str>
     void Lower(Str &string)
     {
         std::transform(string.begin(), string.end(), string.begin(), static_cast<int (*)(int)>(std::tolower));
     }
 
+    /**
+     * @brief 转为小写并以 @c Ret 编码返回新字符串。
+     * @tparam Ret 返回的字符串类型。
+     * @tparam Str 输入字符串类型。
+     * @param[in] str 源字符串。
+     * @return 小写副本。
+     * @note 另有 @c ToLower 、@c ToLowerW 、@c ToLowerU8 等便捷重载。
+     */
     template <typename Ret, typename Str>
     [[nodiscard]] Ret ToLowerAs(const Str &str)
     {
@@ -477,7 +581,7 @@ namespace CuStr
         return _Detail::GetStrFunc<Ret>{}(buf);
     }
 
-    CuStr__Suit3(CuStr__Args1, ToLowerAs, ToLower)
+    CuStr__Suit3(CuStr__Args1, ToLowerAs, ToLower);
 #pragma endregion UpperLower
 
 #pragma region Pad
@@ -488,8 +592,15 @@ namespace CuStr
         return src<type>(str, width, pad);                                                                     \
     };
 
-        template <typename Str>
-        void PadLeftTo(Str &str, const std::uint32_t width, const typename Str::value_type pad)
+    /**
+     * @brief 左侧填充至指定宽度（不足时在开头插入填充字符）。
+     * @tparam Str 字符串类型。
+     * @param[inout] str 待填充字符串。
+     * @param[in] width 目标字符数（按字符串长度计）。
+     * @param[in] pad 填充字符。
+     */
+    template <typename Str>
+    void PadLeftTo(Str &str, const std::uint32_t width, const typename Str::value_type pad)
     {
         std::int64_t n = width - str.length();
         if (n <= 0)
@@ -497,6 +608,16 @@ namespace CuStr
         str.insert(str.begin(), n, pad);
     }
 
+    /**
+     * @brief 左填充后返回 @c Ret 类型新字符串。
+     * @tparam Ret 返回字符串类型。
+     * @tparam Str 输入字符串类型。
+     * @param[in] str 源字符串。
+     * @param[in] width 目标宽度。
+     * @param[in] pad 填充字符。
+     * @return 填充后的副本。
+     * @note 另有 @c PadLeft 、@c PadLeftW 、@c PadLeftU8 等重载。
+     */
     template <typename Ret, typename Str>
     [[nodiscard]] Ret PadLeftAs(const Str &str, const std::uint32_t width, const typename Str::value_type pad)
     {
@@ -509,6 +630,13 @@ namespace CuStr
 
     CuStr__Suit3(CuStr__PadImpl, PadLeftAs, PadLeft);
 
+    /**
+     * @brief 右侧填充至指定宽度（不足时在末尾追加填充字符）。
+     * @tparam Str 字符串类型。
+     * @param[inout] str 待填充字符串。
+     * @param[in] width 目标字符数。
+     * @param[in] pad 填充字符。
+     */
     template <typename Str>
     void PadRightTo(Str &str, const std::uint32_t width, const typename Str::value_type pad)
     {
@@ -518,6 +646,16 @@ namespace CuStr
         str.append(n, pad);
     }
 
+    /**
+     * @brief 右填充后返回 @c Ret 类型新字符串。
+     * @tparam Ret 返回字符串类型。
+     * @tparam Str 输入字符串类型。
+     * @param[in] str 源字符串。
+     * @param[in] width 目标宽度。
+     * @param[in] pad 填充字符。
+     * @return 填充后的副本。
+     * @note 另有 @c PadRight 、@c PadRightW 、@c PadRightU8 等重载。
+     */
     template <typename Ret, typename Str>
     [[nodiscard]] Ret PadRightAs(const Str &str, const std::uint32_t width, const typename Str::value_type pad)
     {
@@ -532,12 +670,27 @@ namespace CuStr
 #pragma endregion Pad
 
 #pragma region Appends
+    /**
+     * @brief 向字符串末尾依次追加多个片段。
+     * @tparam Str 目标字符串类型。
+     * @tparam Args 可传给 @c append 的参数类型。
+     * @param[inout] str 目标字符串。
+     * @param[in] args 要追加的内容。
+     */
     template <typename Str, typename... Args>
     void AppendsTo(Str &str, Args &&...args)
     {
         (str.append(args), ...);
     }
 
+    /**
+     * @brief 创建新字符串并依次追加所有参数。
+     * @tparam Ret 返回的字符串类型。
+     * @tparam Args 片段类型。
+     * @param[in] args 要拼接的内容。
+     * @return 拼接结果。
+     * @note 另有 @c Appends 、@c AppendsW 、@c AppendsU8 等重载。
+     */
     template <typename Ret, typename... Args>
     [[nodiscard]] Ret AppendsAs(Args &&...args)
     {
@@ -558,6 +711,13 @@ namespace CuStr
 
 #pragma region Combine
 
+    /**
+     * @brief 用流式 @c operator<< 将参数组合为 @c Ret 字符串。
+     * @tparam Ret 返回字符串类型（决定字符类型与编码）。
+     * @tparam Args 可流输出的参数。
+     * @param[in] args 要组合的值。
+     * @return 组合后的字符串。
+     */
     template <typename Ret, typename... Args>
     [[nodiscard]] Ret CombineAs(Args &&...args)
     {
@@ -573,48 +733,93 @@ namespace CuStr
         return CombineAs<type>(std::forward<Args>(args)...); \
     }
 
+    /** @brief @c CombineAs<std::string> 的便捷别名。 */
     CuStr__CombineImpl(std::string, Combine);
+    /** @brief @c CombineAs<std::wstring> 的便捷别名。 */
     CuStr__CombineImpl(std::wstring, CombineW);
 #pragma endregion Combine
 
 #pragma region ToString
 
+    /**
+     * @brief 将任意受支持类型转为指定编码的字符串。
+     * @tparam Str 目标字符串类型。
+     * @tparam T 源值类型（整数、浮点、chrono、容器、@c path 等）。
+     * @param[in] t 待转换的值。
+     * @return 字符串表示。
+     */
     template <typename Str, typename T>
     [[nodiscard]] Str ToStringAs(const T &t)
     {
         return _Detail::GetStrFunc<Str>()(_Detail::ToStringImpl(t));
     }
 
+    /**
+     * @brief 将值转为 @c std::filesystem::path 。
+     * @tparam T 源值类型。
+     * @param[in] t 待转换的值。
+     * @return 路径对象。
+     */
     template <typename T>
     [[nodiscard]] std::filesystem::path ToPath(const T &t)
     {
         return _Detail::ToStringImpl(t);
     }
 
+    /**
+     * @brief 转为 @c std::string 。
+     * @tparam T 源值类型。
+     * @param[in] t 待转换的值。
+     * @return 窄字符串副本。
+     */
     template <typename T>
     [[nodiscard]] std::string ToString(const T &t)
     {
         return ToStringAs<std::string>(t);
     }
 
+    /**
+     * @brief 转为 @c std::wstring 。
+     * @tparam T 源值类型。
+     * @param[in] t 待转换的值。
+     * @return 宽字符串副本。
+     */
     template <typename T>
     [[nodiscard]] std::wstring ToWString(const T &t)
     {
         return ToStringAs<std::wstring>(t);
     }
 
+    /**
+     * @brief 转为 UTF-8 字符串（类型见 @c U8StringType ）。
+     * @tparam T 源值类型。
+     * @param[in] t 待转换的值。
+     * @return UTF-8 字符串副本。
+     */
     template <typename T>
     [[nodiscard]] U8StringType ToU8String(const T &t)
     {
         return ToStringAs<U8StringType>(t);
     }
 
+    /**
+     * @brief 转为 @c std::u16string 。
+     * @tparam T 源值类型。
+     * @param[in] t 待转换的值。
+     * @return @c char16_t 字符串副本。
+     */
     template <typename T>
     [[nodiscard]] std::u16string ToU16String(const T &t)
     {
         return ToStringAs<std::u16string>(t);
     }
 
+    /**
+     * @brief 转为 @c std::u32string 。
+     * @tparam T 源值类型。
+     * @param[in] t 待转换的值。
+     * @return @c char32_t 字符串副本。
+     */
     template <typename T>
     [[nodiscard]] std::u32string ToU32String(const T &t)
     {
@@ -625,6 +830,16 @@ namespace CuStr
 
 #pragma region Join
 
+    /**
+     * @brief 将区间元素用分隔符串联并写入已有字符串。
+     * @tparam It 随机访问迭代器。
+     * @tparam Str 分隔符字符串类型。
+     * @tparam Out 输出字符串类型。
+     * @param[inout] str 输出目标。
+     * @param[in] beg 区间起始。
+     * @param[in] end 区间尾后。
+     * @param[in] seq 元素间分隔符。
+     */
     template <typename It, typename Str, typename Out>
     void JoinTo(Out &str, It beg, It end, const Str &seq)
     {
@@ -639,6 +854,17 @@ namespace CuStr
         str.append(ToStringAs<Out>(*i));
     }
 
+    /**
+     * @brief 连接区间元素并返回新字符串。
+     * @tparam Ret 返回字符串类型。
+     * @tparam It 迭代器类型。
+     * @tparam Str 分隔符类型。
+     * @param[in] beg 区间起始。
+     * @param[in] end 区间尾后。
+     * @param[in] seq 分隔符。
+     * @return 连接结果。
+     * @note 另有 @c Join 、@c JoinW 、@c JoinU8 等重载。
+     */
     template <typename Ret, typename It, typename Str>
     [[nodiscard]] Ret JoinAs(It beg, It end, const Str &seq)
     {
@@ -656,6 +882,9 @@ namespace CuStr
 
     CuStr__Suit2(CuStr__JoinImpl, Join);
 
+    /**
+     * @brief 基于 C++20 @c std::ranges 的 Join 便捷命名空间。
+     */
     namespace Views
     {
 
@@ -667,12 +896,28 @@ namespace CuStr
     }
 
 #ifdef __cpp_lib_ranges
+        /**
+         * @brief 对整个 range 执行 Join（结果为 @c std::basic_string<char> ；另有宽字符重载）。
+         * @tparam Rng 满足 @c std::ranges::range 的范围。
+         * @tparam Str 分隔符字符串类型。
+         * @param[in] rng 输入范围。
+         * @param[in] seq 元素间分隔符。
+         */
         CuStr__Suit2(CuStr__JoinViewsImpl, Join);
 #endif
     }
 #pragma endregion Join
 
 #pragma region Split
+    /**
+     * @brief 按分隔符拆分并对每个子串调用回调（不含空拆分逻辑，连续分隔产生空段）。
+     * @tparam Str 源字符串类型。
+     * @tparam SplitCh 分隔符类型（单字符或子串）。
+     * @tparam Func 可调用对象，签名为接受 @c basic_string_view<value_type> 。
+     * @param[in] str 待拆分字符串。
+     * @param[in] ch 分隔符。
+     * @param[in] func 对每个子串调用的回调。
+     */
     template <typename Str, typename SplitCh, typename Func>
     void Split(const Str &str, const SplitCh &ch, Func &&func)
     {
@@ -690,6 +935,14 @@ namespace CuStr
         }
     }
 
+    /**
+     * @brief 按分隔符拆分并返回子串向量。
+     * @tparam Str 源字符串类型。
+     * @tparam SplitCh 分隔符类型。
+     * @param[in] str 待拆分字符串。
+     * @param[in] ch 分隔符。
+     * @return 各段组成的 @c std::vector 。
+     */
     template <typename Str, typename SplitCh>
     auto Split(const Str& str, const SplitCh& ch)
     {
@@ -702,51 +955,97 @@ namespace CuStr
 
 #pragma region Format
 
+    /**
+     * @brief 格式化失败时抛出 @c std::runtime_error 。
+     * @param[in] msg 错误描述（会前缀 @c "CuStr::Format error: " ）。
+     */
     [[noreturn]] inline void FormatError(const char *msg)
     {
         throw std::runtime_error(std::string("CuStr::Format error: ") + msg);
     }
 
+    /**
+     * @brief 具名格式化参数，用于 @c Format / @c FormatTo 中的 @c {name} 占位符。
+     * @tparam T 参数值类型。
+     * @tparam NameChar 参数名字符类型（须与格式串字符类型一致或可转换）。
+     */
     template <typename T, typename NameChar>
     struct FormatArg
     {
+        /** @brief 参数名（格式串中 @c {name} 的标识符）。 */
         std::basic_string_view<NameChar> name;
+        /** @brief 参数值引用（生命周期须覆盖整次格式化）。 */
         const T &value;
 
+        /**
+         * @brief 构造具名参数。
+         * @param[in] n 参数名。
+         * @param[in] v 参数值。
+         */
         FormatArg(std::basic_string_view<NameChar> n, const T &v) : name(n), value(v) {}
     };
 
+    /** @brief @c FormatArg 的 CTAD 引导：C 字符串名。 */
     template <typename NameChar, typename T>
     FormatArg(const NameChar *, const T &) -> FormatArg<T, NameChar>;
 
+    /** @brief @c FormatArg 的 CTAD 引导：字符串视图名。 */
     template <typename NameChar, typename T>
     FormatArg(std::basic_string_view<NameChar>, const T &) -> FormatArg<T, NameChar>;
 
+    /** @brief @c FormatArg 的 CTAD 引导：@c basic_string 名。 */
     template <typename NameChar, typename Traits, typename Alloc, typename T>
     FormatArg(const std::basic_string<NameChar, Traits, Alloc> &, const T &) -> FormatArg<T, NameChar>;
 
+    /**
+     * @brief 判断类型是否为 @c FormatArg （元函数，主模板为 @c false_type ）。
+     * @tparam T 待测类型。
+     */
     template <typename T>
     struct IsFormatArg : std::false_type
     {
     };
+    /** @brief @c FormatArg 特化。 */
     template <typename T, typename NameChar>
     struct IsFormatArg<FormatArg<T, NameChar>> : std::true_type
     {
     };
 
+    /**
+     * @brief 解析格式化说明符时的上下文（类似 @c std::format_parse_context ）。
+     * @tparam CharT 格式字符类型。
+     */
     template <typename CharT>
     class BasicFormatParseContext
     {
     public:
+        /** @brief 格式字符类型。 */
         using char_type = CharT;
+        /** @brief 说明符迭代器类型。 */
         using iterator = typename std::basic_string_view<CharT>::iterator;
 
+        /**
+         * @brief 构造解析上下文。
+         * @param[in] fmt 待解析的说明符子串视图。
+         */
         explicit BasicFormatParseContext(std::basic_string_view<CharT> fmt) : fmt_(fmt), it_(fmt.begin()) {}
 
+        /** @brief 当前解析位置。
+         *  @return 当前迭代器。 */
         iterator begin() const noexcept { return it_; }
+        /** @brief 说明符尾后迭代器。
+         *  @return 尾后迭代器。 */
         iterator end() const noexcept { return fmt_.end(); }
+        /**
+         * @brief 将当前位置推进到 @p it 。
+         * @param[in] it 新位置。
+         */
         void advance_to(iterator it) { it_ = it; }
 
+        /**
+         * @brief 自动参数索引模式下获取下一个参数下标。
+         * @return 下一个自动索引值。
+         */
         std::size_t next_arg_id()
         {
             if (manual_)
@@ -754,7 +1053,11 @@ namespace CuStr
             automatic_ = true;
             return auto_id_++;
         }
-        void check_arg_id(std::size_t)
+        /**
+         * @brief 手动参数索引模式下校验参数编号（并禁止与自动索引混用）。
+         * @param[in] id 显式指定的参数下标（未使用，仅用于 API 对称）。
+         */
+        void check_arg_id(std::size_t id)
         {
             if (automatic_)
                 FormatError("cannot mix automatic and manual argument indexing");
@@ -769,20 +1072,43 @@ namespace CuStr
         bool manual_ = false;
     };
 
+    /**
+     * @brief 格式化输出上下文（类似 @c std::format_context ）。
+     * @tparam OutIt 输出迭代器类型。
+     * @tparam CharT 字符类型。
+     */
     template <typename OutIt, typename CharT>
     class BasicFormatContext
     {
     public:
+        /** @brief 输出字符类型。 */
         using char_type = CharT;
+        /** @brief 输出迭代器类型。 */
         using iterator = OutIt;
+        /**
+         * @brief 构造输出上下文。
+         * @param[in] out 输出起始迭代器。
+         */
         explicit BasicFormatContext(OutIt out) : out_(out) {}
+        /** @brief 当前输出迭代器。
+         *  @return 输出起始或当前位置。 */
         iterator out() { return out_; }
+        /**
+         * @brief 更新输出位置。
+         * @param[in] it 新的输出迭代器。
+         */
         void advance_to(iterator it) { out_ = it; }
 
     private:
         OutIt out_;
     };
 
+    /**
+     * @brief 类型 @c T 在字符类型 @c CharT 格式串下的格式化器（主模板：不可格式化）。
+     * @tparam T 值类型。
+     * @tparam CharT 格式串字符类型，默认 @c char 。
+     * @details 对内置类型提供特化；用户可为自定义类型特化本模板以支持 @c Format 。
+     */
     template <typename T, typename CharT = char>
     struct Formatter
     {
@@ -1428,13 +1754,21 @@ namespace CuStr
         }
     } // namespace _Detail
 
-    // ---- built-in Formatter specializations ----
+    /** @addtogroup CuStrFormatter 内置 Formatter 特化
+     *  @brief @c Format / @c FormatTo 使用的内置 @c Formatter 特化（说明符语义接近 C++20 @c std::format ）。
+     *  @{ */
 
+    /** @brief 整数类型（除 @c bool 与字符类型）的格式化。 */
     template <typename T, typename CharT>
         requires(std::is_integral_v<T> && !std::is_same_v<T, bool> && !_Detail::IsCharTypeV<T>)
     struct Formatter<T, CharT>
     {
+        /** @brief 已解析的格式说明符状态。 */
         _Detail::StdFormatSpec<CharT> spec{};
+        /** @brief 解析占位符内的格式说明符。
+         *  @tparam ParseContext 解析上下文类型。
+         *  @param[in,out] ctx 解析上下文。
+         *  @return 说明符消费完毕后的迭代器。 */
         template <typename ParseContext>
         constexpr typename ParseContext::iterator parse(ParseContext &ctx)
         {
@@ -1446,6 +1780,11 @@ namespace CuStr
             // consume all
             return ctx.end();
         }
+        /** @brief 将值按 @c spec 格式化写入输出迭代器。
+         *  @tparam FormatContext 输出上下文类型。
+         *  @param[in] v 待格式化的值。
+         *  @param[in,out] ctx 输出上下文。
+         *  @return 写入后的输出迭代器。 */
         template <typename FormatContext>
         typename FormatContext::iterator format(const T &v, FormatContext &ctx) const
         {
@@ -1456,14 +1795,22 @@ namespace CuStr
             out = std::copy(tmp.begin(), tmp.end(), out);
             return out;
         }
+        /** @brief 注入已解析的说明符（供 @c FormatToImpl 复用）。
+         *  @param[in] s 说明符状态。 */
         void set_spec(_Detail::StdFormatSpec<CharT> s) { spec = std::move(s); }
     };
 
+    /** @brief 浮点类型的格式化。 */
     template <typename T, typename CharT>
         requires std::is_floating_point_v<T>
     struct Formatter<T, CharT>
     {
+        /** @brief 已解析的格式说明符状态。 */
         _Detail::StdFormatSpec<CharT> spec{};
+        /** @brief 解析占位符内的格式说明符。
+         *  @tparam ParseContext 解析上下文类型。
+         *  @param[in,out] ctx 解析上下文。
+         *  @return 说明符消费完毕后的迭代器。 */
         template <typename ParseContext>
         typename ParseContext::iterator parse(ParseContext &ctx)
         {
@@ -1473,6 +1820,11 @@ namespace CuStr
             spec = _Detail::ParseStdFormatSpec(s, a, ua, um);
             return ctx.end();
         }
+        /** @brief 将值按 @c spec 格式化写入输出迭代器。
+         *  @tparam FormatContext 输出上下文类型。
+         *  @param[in] v 待格式化的值。
+         *  @param[in,out] ctx 输出上下文。
+         *  @return 写入后的输出迭代器。 */
         template <typename FormatContext>
         typename FormatContext::iterator format(const T &v, FormatContext &ctx) const
         {
@@ -1480,13 +1832,21 @@ namespace CuStr
             _Detail::FormatFloatTo(tmp, static_cast<long double>(v), spec);
             return std::copy(tmp.begin(), tmp.end(), ctx.out());
         }
+        /** @brief 注入已解析的说明符（供 @c FormatToImpl 复用）。
+         *  @param[in] s 说明符状态。 */
         void set_spec(_Detail::StdFormatSpec<CharT> s) { spec = std::move(s); }
     };
 
+    /** @brief @c bool 的格式化（@c true/false 或整型 0/1 ）。 */
     template <typename CharT>
     struct Formatter<bool, CharT>
     {
+        /** @brief 已解析的格式说明符状态。 */
         _Detail::StdFormatSpec<CharT> spec{};
+        /** @brief 解析占位符内的格式说明符。
+         *  @tparam ParseContext 解析上下文类型。
+         *  @param[in,out] ctx 解析上下文。
+         *  @return 说明符消费完毕后的迭代器。 */
         template <typename ParseContext>
         typename ParseContext::iterator parse(ParseContext &ctx)
         {
@@ -1496,6 +1856,11 @@ namespace CuStr
             spec = _Detail::ParseStdFormatSpec(s, a, ua, um);
             return ctx.end();
         }
+        /** @brief 将 @c bool 格式化写入输出迭代器。
+         *  @tparam FormatContext 输出上下文类型。
+         *  @param[in] v 布尔值。
+         *  @param[in,out] ctx 输出上下文。
+         *  @return 写入后的输出迭代器。 */
         template <typename FormatContext>
         typename FormatContext::iterator format(const bool &v, FormatContext &ctx) const
         {
@@ -1506,14 +1871,22 @@ namespace CuStr
                 _Detail::FormatIntegerTo(tmp, v ? 1 : 0, spec);
             return std::copy(tmp.begin(), tmp.end(), ctx.out());
         }
+        /** @brief 注入已解析的说明符（供 @c FormatToImpl 复用）。
+         *  @param[in] s 说明符状态。 */
         void set_spec(_Detail::StdFormatSpec<CharT> s) { spec = std::move(s); }
     };
 
+    /** @brief 单字符标量类型的格式化。 */
     template <typename T, typename CharT>
         requires(_Detail::IsCharTypeV<T>)
     struct Formatter<T, CharT>
     {
+        /** @brief 已解析的格式说明符状态。 */
         _Detail::StdFormatSpec<CharT> spec{};
+        /** @brief 解析占位符内的格式说明符。
+         *  @tparam ParseContext 解析上下文类型。
+         *  @param[in,out] ctx 解析上下文。
+         *  @return 说明符消费完毕后的迭代器。 */
         template <typename ParseContext>
         typename ParseContext::iterator parse(ParseContext &ctx)
         {
@@ -1523,6 +1896,11 @@ namespace CuStr
             spec = _Detail::ParseStdFormatSpec(s, a, ua, um);
             return ctx.end();
         }
+        /** @brief 将值按 @c spec 格式化写入输出迭代器。
+         *  @tparam FormatContext 输出上下文类型。
+         *  @param[in] v 待格式化的值。
+         *  @param[in,out] ctx 输出上下文。
+         *  @return 写入后的输出迭代器。 */
         template <typename FormatContext>
         typename FormatContext::iterator format(const T &v, FormatContext &ctx) const
         {
@@ -1538,13 +1916,21 @@ namespace CuStr
                 _Detail::FormatIntegerTo(tmp, static_cast<std::uint32_t>(static_cast<char32_t>(v)), spec);
             return std::copy(tmp.begin(), tmp.end(), ctx.out());
         }
+        /** @brief 注入已解析的说明符（供 @c FormatToImpl 复用）。
+         *  @param[in] s 说明符状态。 */
         void set_spec(_Detail::StdFormatSpec<CharT> s) { spec = std::move(s); }
     };
 
+    /** @brief 与格式串同字符类型的 @c basic_string 。 */
     template <typename CharT>
     struct Formatter<std::basic_string<CharT>, CharT>
     {
+        /** @brief 已解析的格式说明符状态。 */
         _Detail::StdFormatSpec<CharT> spec{};
+        /** @brief 解析占位符内的格式说明符。
+         *  @tparam ParseContext 解析上下文类型。
+         *  @param[in,out] ctx 解析上下文。
+         *  @return 说明符消费完毕后的迭代器。 */
         template <typename ParseContext>
         typename ParseContext::iterator parse(ParseContext &ctx)
         {
@@ -1554,6 +1940,11 @@ namespace CuStr
             spec = _Detail::ParseStdFormatSpec(s, a, ua, um);
             return ctx.end();
         }
+        /** @brief 将字符串格式化写入输出迭代器。
+         *  @tparam FormatContext 输出上下文类型。
+         *  @param[in] v 字符串值。
+         *  @param[in,out] ctx 输出上下文。
+         *  @return 写入后的输出迭代器。 */
         template <typename FormatContext>
         typename FormatContext::iterator format(const std::basic_string<CharT> &v, FormatContext &ctx) const
         {
@@ -1561,13 +1952,21 @@ namespace CuStr
             _Detail::FormatStringTo(tmp, v, spec);
             return std::copy(tmp.begin(), tmp.end(), ctx.out());
         }
+        /** @brief 注入已解析的说明符（供 @c FormatToImpl 复用）。
+         *  @param[in] s 说明符状态。 */
         void set_spec(_Detail::StdFormatSpec<CharT> s) { spec = std::move(s); }
     };
 
+    /** @brief 与格式串同字符类型的 @c basic_string_view 。 */
     template <typename CharT>
     struct Formatter<std::basic_string_view<CharT>, CharT>
     {
+        /** @brief 已解析的格式说明符状态。 */
         _Detail::StdFormatSpec<CharT> spec{};
+        /** @brief 解析占位符内的格式说明符。
+         *  @tparam ParseContext 解析上下文类型。
+         *  @param[in,out] ctx 解析上下文。
+         *  @return 说明符消费完毕后的迭代器。 */
         template <typename ParseContext>
         typename ParseContext::iterator parse(ParseContext &ctx)
         {
@@ -1577,6 +1976,11 @@ namespace CuStr
             spec = _Detail::ParseStdFormatSpec(s, a, ua, um);
             return ctx.end();
         }
+        /** @brief 将字符串视图格式化写入输出迭代器。
+         *  @tparam FormatContext 输出上下文类型。
+         *  @param[in] v 字符串视图。
+         *  @param[in,out] ctx 输出上下文。
+         *  @return 写入后的输出迭代器。 */
         template <typename FormatContext>
         typename FormatContext::iterator format(const std::basic_string_view<CharT> &v, FormatContext &ctx) const
         {
@@ -1584,13 +1988,21 @@ namespace CuStr
             _Detail::FormatStringTo(tmp, std::basic_string<CharT>(v), spec);
             return std::copy(tmp.begin(), tmp.end(), ctx.out());
         }
+        /** @brief 注入已解析的说明符（供 @c FormatToImpl 复用）。
+         *  @param[in] s 说明符状态。 */
         void set_spec(_Detail::StdFormatSpec<CharT> s) { spec = std::move(s); }
     };
 
+    /** @brief 与格式串同编码的 C 字符串（@c const CharT * ）。 */
     template <typename CharT>
     struct Formatter<const CharT *, CharT>
     {
+        /** @brief 已解析的格式说明符状态。 */
         _Detail::StdFormatSpec<CharT> spec{};
+        /** @brief 解析占位符内的格式说明符。
+         *  @tparam ParseContext 解析上下文类型。
+         *  @param[in,out] ctx 解析上下文。
+         *  @return 说明符消费完毕后的迭代器。 */
         template <typename ParseContext>
         typename ParseContext::iterator parse(ParseContext &ctx)
         {
@@ -1600,6 +2012,11 @@ namespace CuStr
             spec = _Detail::ParseStdFormatSpec(s, a, ua, um);
             return ctx.end();
         }
+        /** @brief 将 C 字符串格式化写入输出迭代器。
+         *  @tparam FormatContext 输出上下文类型。
+         *  @param[in] v 以空字符结尾的字符串。
+         *  @param[in,out] ctx 输出上下文。
+         *  @return 写入后的输出迭代器。 */
         template <typename FormatContext>
         typename FormatContext::iterator format(const CharT *v, FormatContext &ctx) const
         {
@@ -1610,20 +2027,28 @@ namespace CuStr
                 _Detail::FormatStringTo(tmp, v ? std::basic_string<CharT>(v) : std::basic_string<CharT>{}, spec);
             return std::copy(tmp.begin(), tmp.end(), ctx.out());
         }
+        /** @brief 注入已解析的说明符（供 @c FormatToImpl 复用）。
+         *  @param[in] s 说明符状态。 */
         void set_spec(_Detail::StdFormatSpec<CharT> s) { spec = std::move(s); }
     };
 
+    /** @brief 可修改 C 字符串指针，委托 @c Formatter<const CharT*, CharT> 。 */
     template <typename CharT>
     struct Formatter<CharT *, CharT> : Formatter<const CharT *, CharT>
     {
     };
 
-    // Cross-encoding string: e.g. Format char with u16string arg via ToString
+    /** @brief 异编码 @c basic_string （经 @c ToString 转换后写入格式串编码）。 */
     template <typename OtherChar, typename CharT>
         requires(!std::is_same_v<OtherChar, CharT>)
     struct Formatter<std::basic_string<OtherChar>, CharT>
     {
+        /** @brief 已解析的格式说明符状态。 */
         _Detail::StdFormatSpec<CharT> spec{};
+        /** @brief 解析占位符内的格式说明符。
+         *  @tparam ParseContext 解析上下文类型。
+         *  @param[in,out] ctx 解析上下文。
+         *  @return 说明符消费完毕后的迭代器。 */
         template <typename ParseContext>
         typename ParseContext::iterator parse(ParseContext &ctx)
         {
@@ -1633,6 +2058,11 @@ namespace CuStr
             spec = _Detail::ParseStdFormatSpec(s, a, ua, um);
             return ctx.end();
         }
+        /** @brief 将异编码字符串格式化写入输出迭代器。
+         *  @tparam FormatContext 输出上下文类型。
+         *  @param[in] v 源字符串。
+         *  @param[in,out] ctx 输出上下文。
+         *  @return 写入后的输出迭代器。 */
         template <typename FormatContext>
         typename FormatContext::iterator format(const std::basic_string<OtherChar> &v, FormatContext &ctx) const
         {
@@ -1640,13 +2070,21 @@ namespace CuStr
             _Detail::FormatStringTo(tmp, _Detail::ValueAsBasicString<CharT>(v), spec);
             return std::copy(tmp.begin(), tmp.end(), ctx.out());
         }
+        /** @brief 注入已解析的说明符（供 @c FormatToImpl 复用）。
+         *  @param[in] s 说明符状态。 */
         void set_spec(_Detail::StdFormatSpec<CharT> s) { spec = std::move(s); }
     };
 
+    /** @brief 空指针的指针格式化。 */
     template <typename CharT>
     struct Formatter<std::nullptr_t, CharT>
     {
+        /** @brief 已解析的格式说明符状态。 */
         _Detail::StdFormatSpec<CharT> spec{};
+        /** @brief 解析占位符内的格式说明符。
+         *  @tparam ParseContext 解析上下文类型。
+         *  @param[in,out] ctx 解析上下文。
+         *  @return 说明符消费完毕后的迭代器。 */
         template <typename ParseContext>
         typename ParseContext::iterator parse(ParseContext &ctx)
         {
@@ -1656,6 +2094,10 @@ namespace CuStr
             spec = _Detail::ParseStdFormatSpec(s, a, ua, um);
             return ctx.end();
         }
+        /** @brief 将空指针字面量格式化为 null。
+         *  @tparam FormatContext 输出上下文类型。
+         *  @param[in,out] ctx 输出上下文。
+         *  @return 写入后的输出迭代器。 */
         template <typename FormatContext>
         typename FormatContext::iterator format(std::nullptr_t, FormatContext &ctx) const
         {
@@ -1663,9 +2105,12 @@ namespace CuStr
             _Detail::FormatPointerTo(tmp, nullptr, spec);
             return std::copy(tmp.begin(), tmp.end(), ctx.out());
         }
+        /** @brief 注入已解析的说明符（供 @c FormatToImpl 复用）。
+         *  @param[in] s 说明符状态。 */
         void set_spec(_Detail::StdFormatSpec<CharT> s) { spec = std::move(s); }
     };
 
+    /** @brief 非字符指针类型的指针格式化。 */
     template <typename T, typename CharT>
         requires(std::is_pointer_v<T> && !std::is_same_v<std::remove_cv_t<std::remove_pointer_t<T>>, CharT> &&
                  !std::is_same_v<std::remove_cv_t<std::remove_pointer_t<T>>, char> &&
@@ -1674,7 +2119,12 @@ namespace CuStr
                  !std::is_same_v<std::remove_cv_t<std::remove_pointer_t<T>>, char32_t>)
     struct Formatter<T, CharT>
     {
+        /** @brief 已解析的格式说明符状态。 */
         _Detail::StdFormatSpec<CharT> spec{};
+        /** @brief 解析占位符内的格式说明符。
+         *  @tparam ParseContext 解析上下文类型。
+         *  @param[in,out] ctx 解析上下文。
+         *  @return 说明符消费完毕后的迭代器。 */
         template <typename ParseContext>
         typename ParseContext::iterator parse(ParseContext &ctx)
         {
@@ -1684,6 +2134,11 @@ namespace CuStr
             spec = _Detail::ParseStdFormatSpec(s, a, ua, um);
             return ctx.end();
         }
+        /** @brief 按枚举底层整数格式化。
+         *  @tparam FormatContext 输出上下文类型。
+         *  @param[in] v 枚举值。
+         *  @param[in,out] ctx 输出上下文。
+         *  @return 写入后的输出迭代器。 */
         template <typename FormatContext>
         typename FormatContext::iterator format(T v, FormatContext &ctx) const
         {
@@ -1691,15 +2146,22 @@ namespace CuStr
             _Detail::FormatPointerTo(tmp, reinterpret_cast<const void *>(v), spec);
             return std::copy(tmp.begin(), tmp.end(), ctx.out());
         }
+        /** @brief 注入已解析的说明符（供 @c FormatToImpl 复用）。
+         *  @param[in] s 说明符状态。 */
         void set_spec(_Detail::StdFormatSpec<CharT> s) { spec = std::move(s); }
     };
 
-    // C-string of other encoding / char*
+    /** @brief @c char 窄 C 字符串在宽/UTF 格式串下的格式化。 */
     template <typename CharT>
         requires(!std::is_same_v<CharT, char>)
     struct Formatter<const char *, CharT>
     {
+        /** @brief 已解析的格式说明符状态。 */
         _Detail::StdFormatSpec<CharT> spec{};
+        /** @brief 解析占位符内的格式说明符。
+         *  @tparam ParseContext 解析上下文类型。
+         *  @param[in,out] ctx 解析上下文。
+         *  @return 说明符消费完毕后的迭代器。 */
         template <typename ParseContext>
         typename ParseContext::iterator parse(ParseContext &ctx)
         {
@@ -1709,6 +2171,11 @@ namespace CuStr
             spec = _Detail::ParseStdFormatSpec(s, a, ua, um);
             return ctx.end();
         }
+        /** @brief 将窄 C 字符串按说明符格式化。
+         *  @tparam FormatContext 输出上下文类型。
+         *  @param[in] v UTF-8 或本机窄字符串。
+         *  @param[in,out] ctx 输出上下文。
+         *  @return 写入后的输出迭代器。 */
         template <typename FormatContext>
         typename FormatContext::iterator format(const char *v, FormatContext &ctx) const
         {
@@ -1719,19 +2186,28 @@ namespace CuStr
                 _Detail::FormatStringTo(tmp, _Detail::ValueAsBasicString<CharT>(v ? v : ""), spec);
             return std::copy(tmp.begin(), tmp.end(), ctx.out());
         }
+        /** @brief 注入已解析的说明符（供 @c FormatToImpl 复用）。
+         *  @param[in] s 说明符状态。 */
         void set_spec(_Detail::StdFormatSpec<CharT> s) { spec = std::move(s); }
     };
+    /** @brief 可修改 @c char* ，委托 @c Formatter<const char*, CharT> 。 */
     template <typename CharT>
         requires(!std::is_same_v<CharT, char>)
     struct Formatter<char *, CharT> : Formatter<const char *, CharT>
     {
     };
 
+    /** @brief 异编码 C 字符串指针。 */
     template <typename C, typename CharT>
         requires(_Detail::IsCharTypeV<C> && !std::is_same_v<C, CharT>)
     struct Formatter<const C *, CharT>
     {
+        /** @brief 已解析的格式说明符状态。 */
         _Detail::StdFormatSpec<CharT> spec{};
+        /** @brief 解析占位符内的格式说明符。
+         *  @tparam ParseContext 解析上下文类型。
+         *  @param[in,out] ctx 解析上下文。
+         *  @return 说明符消费完毕后的迭代器。 */
         template <typename ParseContext>
         typename ParseContext::iterator parse(ParseContext &ctx)
         {
@@ -1741,6 +2217,11 @@ namespace CuStr
             spec = _Detail::ParseStdFormatSpec(s, a, ua, um);
             return ctx.end();
         }
+        /** @brief 将字符指针字面量格式化。
+         *  @tparam FormatContext 输出上下文类型。
+         *  @param[in] v 字符序列。
+         *  @param[in,out] ctx 输出上下文。
+         *  @return 写入后的输出迭代器。 */
         template <typename FormatContext>
         typename FormatContext::iterator format(const C *v, FormatContext &ctx) const
         {
@@ -1751,6 +2232,8 @@ namespace CuStr
                 _Detail::FormatStringTo(tmp, _Detail::ValueAsBasicString<CharT>(std::basic_string_view<C>(v)), spec);
             return std::copy(tmp.begin(), tmp.end(), ctx.out());
         }
+        /** @brief 注入已解析的说明符（供 @c FormatToImpl 复用）。
+         *  @param[in] s 说明符状态。 */
         void set_spec(_Detail::StdFormatSpec<CharT> s) { spec = std::move(s); }
     };
 
@@ -2042,10 +2525,16 @@ namespace CuStr
         }
     } // namespace _Detail
 
+    /** @brief @c std::chrono::duration 的格式化（默认计数+单位后缀，或 chrono 说明符）。 */
     template <typename Rep, typename Period, typename CharT>
     struct Formatter<std::chrono::duration<Rep, Period>, CharT>
     {
+        /** @brief 已解析的格式说明符状态。 */
         _Detail::StdFormatSpec<CharT> spec{};
+        /** @brief 解析占位符内的格式说明符。
+         *  @tparam ParseContext 解析上下文类型。
+         *  @param[in,out] ctx 解析上下文。
+         *  @return 说明符消费完毕后的迭代器。 */
         template <typename ParseContext>
         typename ParseContext::iterator parse(ParseContext &ctx)
         {
@@ -2057,6 +2546,11 @@ namespace CuStr
                 FormatError("precision not allowed for this duration");
             return ctx.end();
         }
+        /** @brief 将时长格式化写入输出。
+         *  @tparam FormatContext 输出上下文类型。
+         *  @param[in] d 时长值。
+         *  @param[in,out] ctx 输出上下文。
+         *  @return 写入后的输出迭代器。 */
         template <typename FormatContext>
         typename FormatContext::iterator format(const std::chrono::duration<Rep, Period> &d, FormatContext &ctx) const
         {
@@ -2087,13 +2581,21 @@ namespace CuStr
             }
             return std::copy(tmp.begin(), tmp.end(), ctx.out());
         }
+        /** @brief 注入已解析的说明符（供 @c FormatToImpl 复用）。
+         *  @param[in] s 说明符状态。 */
         void set_spec(_Detail::StdFormatSpec<CharT> s) { spec = std::move(s); }
     };
 
+    /** @brief @c system_clock 时间点的格式化。 */
     template <typename Duration, typename CharT>
     struct Formatter<std::chrono::time_point<std::chrono::system_clock, Duration>, CharT>
     {
+        /** @brief 已解析的格式说明符状态。 */
         _Detail::StdFormatSpec<CharT> spec{};
+        /** @brief 解析占位符内的格式说明符。
+         *  @tparam ParseContext 解析上下文类型。
+         *  @param[in,out] ctx 解析上下文。
+         *  @return 说明符消费完毕后的迭代器。 */
         template <typename ParseContext>
         typename ParseContext::iterator parse(ParseContext &ctx)
         {
@@ -2103,6 +2605,11 @@ namespace CuStr
             spec = _Detail::ParseChronoFormatSpec(s, a, ua, um);
             return ctx.end();
         }
+        /** @brief 将系统时钟时间点按 chrono 说明符格式化。
+         *  @tparam FormatContext 输出上下文类型。
+         *  @param[in] tp 时间点。
+         *  @param[in,out] ctx 输出上下文。
+         *  @return 写入后的输出迭代器。 */
         template <typename FormatContext>
         typename FormatContext::iterator format(const std::chrono::time_point<std::chrono::system_clock, Duration> &tp,
                                                FormatContext &ctx) const
@@ -2124,13 +2631,21 @@ namespace CuStr
                 _Detail::ApplyAlign(tmp, sp, begin, '>');
             return std::copy(tmp.begin(), tmp.end(), ctx.out());
         }
+        /** @brief 注入已解析的说明符（供 @c FormatToImpl 复用）。
+         *  @param[in] s 说明符状态。 */
         void set_spec(_Detail::StdFormatSpec<CharT> s) { spec = std::move(s); }
     };
 
+    /** @brief @c std::pair 的格式化（支持 tuple 式 @c m 说明）。 */
     template <typename T1, typename T2, typename CharT>
     struct Formatter<std::pair<T1, T2>, CharT>
     {
+        /** @brief 已解析的格式说明符状态。 */
         _Detail::StdFormatSpec<CharT> spec{};
+        /** @brief 解析占位符内的格式说明符。
+         *  @tparam ParseContext 解析上下文类型。
+         *  @param[in,out] ctx 解析上下文。
+         *  @return 说明符消费完毕后的迭代器。 */
         template <typename ParseContext>
         typename ParseContext::iterator parse(ParseContext &ctx)
         {
@@ -2143,6 +2658,11 @@ namespace CuStr
             }
             return ctx.end();
         }
+        /** @brief 将二元组格式化为 @c (a, b) 。
+         *  @tparam FormatContext 输出上下文类型。
+         *  @param[in] p 键值对。
+         *  @param[in,out] ctx 输出上下文。
+         *  @return 写入后的输出迭代器。 */
         template <typename FormatContext>
         typename FormatContext::iterator format(const std::pair<T1, T2> &p, FormatContext &ctx) const
         {
@@ -2171,13 +2691,21 @@ namespace CuStr
             _Detail::ApplyAlign(tmp, sp, begin, '>');
             return std::copy(tmp.begin(), tmp.end(), ctx.out());
         }
+        /** @brief 注入已解析的说明符（供 @c FormatToImpl 复用）。
+         *  @param[in] s 说明符状态。 */
         void set_spec(_Detail::StdFormatSpec<CharT> s) { spec = std::move(s); }
     };
 
+    /** @brief @c std::tuple 的格式化。 */
     template <typename CharT, typename... Ts>
     struct Formatter<std::tuple<Ts...>, CharT>
     {
+        /** @brief 已解析的格式说明符状态。 */
         _Detail::StdFormatSpec<CharT> spec{};
+        /** @brief 解析占位符内的格式说明符。
+         *  @tparam ParseContext 解析上下文类型。
+         *  @param[in,out] ctx 解析上下文。
+         *  @return 说明符消费完毕后的迭代器。 */
         template <typename ParseContext>
         typename ParseContext::iterator parse(ParseContext &ctx)
         {
@@ -2189,6 +2717,11 @@ namespace CuStr
                 FormatError("tuple type 'm' requires exactly 2 elements");
             return ctx.end();
         }
+        /** @brief 将元组格式化为 @c (e0, e1, ...) 。
+         *  @tparam FormatContext 输出上下文类型。
+         *  @param[in] t 元组值。
+         *  @param[in,out] ctx 输出上下文。
+         *  @return 写入后的输出迭代器。 */
         template <typename FormatContext>
         typename FormatContext::iterator format(const std::tuple<Ts...> &t, FormatContext &ctx) const
         {
@@ -2219,10 +2752,13 @@ namespace CuStr
             _Detail::ApplyAlign(tmp, sp, begin, '>');
             return std::copy(tmp.begin(), tmp.end(), ctx.out());
         }
+        /** @brief 注入已解析的说明符（供 @c FormatToImpl 复用）。
+         *  @param[in] s 说明符状态。 */
         void set_spec(_Detail::StdFormatSpec<CharT> s) { spec = std::move(s); }
     };
 
 #ifdef __cpp_lib_ranges
+    /** @brief 输入范围的格式化（集合/映射风格说明符）。 */
     template <typename R, typename CharT>
         requires(std::ranges::input_range<R> && !_Detail::IsStdStringLike<std::remove_cvref_t<R>>::value &&
                  !_Detail::IsCharTypeV<std::remove_cvref_t<R>> &&
@@ -2230,7 +2766,12 @@ namespace CuStr
                  !std::is_same_v<std::remove_cvref_t<R>, std::filesystem::path>)
     struct Formatter<R, CharT>
     {
+        /** @brief 已解析的格式说明符状态。 */
         _Detail::StdFormatSpec<CharT> spec{};
+        /** @brief 解析占位符内的格式说明符。
+         *  @tparam ParseContext 解析上下文类型。
+         *  @param[in,out] ctx 解析上下文。
+         *  @return 说明符消费完毕后的迭代器。 */
         template <typename ParseContext>
         typename ParseContext::iterator parse(ParseContext &ctx)
         {
@@ -2240,6 +2781,11 @@ namespace CuStr
             spec = _Detail::ParseRangeFormatSpec(s, a, ua, um);
             return ctx.end();
         }
+        /** @brief 将范围格式化为字符串、括号列表等（见 range 说明符）。
+         *  @tparam FormatContext 输出上下文类型。
+         *  @param[in] rng 输入范围。
+         *  @param[in,out] ctx 输出上下文。
+         *  @return 写入后的输出迭代器。 */
         template <typename FormatContext>
         typename FormatContext::iterator format(const R &rng, FormatContext &ctx) const
         {
@@ -2310,14 +2856,22 @@ namespace CuStr
             _Detail::ApplyAlign(tmp, sp, begin, '>');
             return std::copy(tmp.begin(), tmp.end(), ctx.out());
         }
+        /** @brief 注入已解析的说明符（供 @c FormatToImpl 复用）。
+         *  @param[in] s 说明符状态。 */
         void set_spec(_Detail::StdFormatSpec<CharT> s) { spec = std::move(s); }
     };
 #endif
 
+    /** @brief @c std::thread::id 的格式化。 */
     template <typename CharT>
     struct Formatter<std::thread::id, CharT>
     {
+        /** @brief 已解析的格式说明符状态。 */
         _Detail::StdFormatSpec<CharT> spec{};
+        /** @brief 解析占位符内的格式说明符。
+         *  @tparam ParseContext 解析上下文类型。
+         *  @param[in,out] ctx 解析上下文。
+         *  @return 说明符消费完毕后的迭代器。 */
         template <typename ParseContext>
         typename ParseContext::iterator parse(ParseContext &ctx)
         {
@@ -2328,6 +2882,11 @@ namespace CuStr
                 spec = _Detail::ParseStdFormatSpec(s, a, ua, um);
             return ctx.end();
         }
+        /** @brief 将线程 id 格式化为文本。
+         *  @tparam FormatContext 输出上下文类型。
+         *  @param[in] id 线程标识。
+         *  @param[in,out] ctx 输出上下文。
+         *  @return 写入后的输出迭代器。 */
         template <typename FormatContext>
         typename FormatContext::iterator format(const std::thread::id &id, FormatContext &ctx) const
         {
@@ -2335,13 +2894,21 @@ namespace CuStr
             _Detail::FormatStringTo(tmp, _Detail::ValueAsBasicString<CharT>(id), spec);
             return std::copy(tmp.begin(), tmp.end(), ctx.out());
         }
+        /** @brief 注入已解析的说明符（供 @c FormatToImpl 复用）。
+         *  @param[in] s 说明符状态。 */
         void set_spec(_Detail::StdFormatSpec<CharT> s) { spec = std::move(s); }
     };
 
+    /** @brief @c std::filesystem::path 的格式化（本地/@c generic/@c debug 形式）。 */
     template <typename CharT>
     struct Formatter<std::filesystem::path, CharT>
     {
+        /** @brief 已解析的格式说明符状态。 */
         _Detail::StdFormatSpec<CharT> spec{};
+        /** @brief 解析占位符内的格式说明符。
+         *  @tparam ParseContext 解析上下文类型。
+         *  @param[in,out] ctx 解析上下文。
+         *  @return 说明符消费完毕后的迭代器。 */
         template <typename ParseContext>
         typename ParseContext::iterator parse(ParseContext &ctx)
         {
@@ -2351,6 +2918,11 @@ namespace CuStr
             spec = _Detail::ParsePathFormatSpec(s, a, ua, um);
             return ctx.end();
         }
+        /** @brief 将路径格式化为原生字符串表示。
+         *  @tparam FormatContext 输出上下文类型。
+         *  @param[in] p 文件路径。
+         *  @param[in,out] ctx 输出上下文。
+         *  @return 写入后的输出迭代器。 */
         template <typename FormatContext>
         typename FormatContext::iterator format(const std::filesystem::path &p, FormatContext &ctx) const
         {
@@ -2368,12 +2940,19 @@ namespace CuStr
             _Detail::FormatStringTo(tmp, _Detail::ToBasicString<CharT>(raw), sp);
             return std::copy(tmp.begin(), tmp.end(), ctx.out());
         }
+        /** @brief 注入已解析的说明符（供 @c FormatToImpl 复用）。
+         *  @param[in] s 说明符状态。 */
         void set_spec(_Detail::StdFormatSpec<CharT> s) { spec = std::move(s); }
     };
 
+    /** @brief @c CuUtil::Stacktrace::Stacktrace 的格式化（不接受说明符）。 */
     template <typename CharT>
     struct Formatter<CuUtil::Stacktrace::Stacktrace, CharT>
     {
+        /** @brief 解析占位符内的格式说明符。
+         *  @tparam ParseContext 解析上下文类型。
+         *  @param[in,out] ctx 解析上下文。
+         *  @return 说明符消费完毕后的迭代器。 */
         template <typename ParseContext>
         typename ParseContext::iterator parse(ParseContext &ctx)
         {
@@ -2381,6 +2960,11 @@ namespace CuStr
                 FormatError("no format-spec allowed for stacktrace");
             return ctx.end();
         }
+        /** @brief 将堆栈快照格式化为多行文本。
+         *  @tparam FormatContext 输出上下文类型。
+         *  @param[in] st 堆栈对象。
+         *  @param[in,out] ctx 输出上下文。
+         *  @return 写入后的输出迭代器。 */
         template <typename FormatContext>
         typename FormatContext::iterator format(const CuUtil::Stacktrace::Stacktrace &st, FormatContext &ctx) const
         {
@@ -2390,10 +2974,16 @@ namespace CuStr
     };
 
 #ifdef CU_UTIL_USE_STD_STACKTRACE
+    /** @brief @c std::stacktrace_entry 的格式化。 */
     template <typename CharT>
     struct Formatter<std::stacktrace_entry, CharT>
     {
+        /** @brief 已解析的格式说明符状态。 */
         _Detail::StdFormatSpec<CharT> spec{};
+        /** @brief 解析占位符内的格式说明符。
+         *  @tparam ParseContext 解析上下文类型。
+         *  @param[in,out] ctx 解析上下文。
+         *  @return 说明符消费完毕后的迭代器。 */
         template <typename ParseContext>
         typename ParseContext::iterator parse(ParseContext &ctx)
         {
@@ -2404,6 +2994,11 @@ namespace CuStr
                 spec = _Detail::ParseStdFormatSpec(s, a, ua, um);
             return ctx.end();
         }
+        /** @brief 将单条堆栈帧格式化为文本。
+         *  @tparam FormatContext 输出上下文类型。
+         *  @param[in] e 堆栈条目。
+         *  @param[in,out] ctx 输出上下文。
+         *  @return 写入后的输出迭代器。 */
         template <typename FormatContext>
         typename FormatContext::iterator format(const std::stacktrace_entry &e, FormatContext &ctx) const
         {
@@ -2413,9 +3008,14 @@ namespace CuStr
         }
     };
 
+    /** @brief @c std::basic_stacktrace 的格式化（不接受说明符）。 */
     template <typename Allocator, typename CharT>
     struct Formatter<std::basic_stacktrace<Allocator>, CharT>
     {
+        /** @brief 解析占位符内的格式说明符。
+         *  @tparam ParseContext 解析上下文类型。
+         *  @param[in,out] ctx 解析上下文。
+         *  @return 说明符消费完毕后的迭代器。 */
         template <typename ParseContext>
         typename ParseContext::iterator parse(ParseContext &ctx)
         {
@@ -2423,6 +3023,11 @@ namespace CuStr
                 FormatError("no format-spec allowed for basic_stacktrace");
             return ctx.end();
         }
+        /** @brief 将 @c std::basic_stacktrace 格式化为多行文本。
+         *  @tparam FormatContext 输出上下文类型。
+         *  @param[in] st 堆栈对象。
+         *  @param[in,out] ctx 输出上下文。
+         *  @return 写入后的输出迭代器。 */
         template <typename FormatContext>
         typename FormatContext::iterator format(const std::basic_stacktrace<Allocator> &st, FormatContext &ctx) const
         {
@@ -2431,6 +3036,8 @@ namespace CuStr
         }
     };
 #endif
+
+    /** @} */
 
     namespace _Detail
     {
@@ -2738,6 +3345,15 @@ namespace CuStr
         }
     } // namespace _Detail
 
+    /**
+     * @brief 按格式串就地追加格式化结果。
+     * @tparam Str 输出字符串类型（决定结果编码）。
+     * @tparam FmtStr 格式串类型（可转为 @c Str ）。
+     * @tparam Args 参数包：位置参数或 @c FormatArg 具名参数。
+     * @param[inout] str 输出目标；在尾部追加格式化内容。
+     * @param[in] fmtStr 格式串（支持 @c {{ 、@c }} 转义）。
+     * @param[in] args 替换字段对应的参数。
+     */
     template <typename Str, typename FmtStr, typename... Args>
     void FormatTo(Str &str, const FmtStr &fmtStr, Args &&...args)
     {
@@ -2746,6 +3362,28 @@ namespace CuStr
                               std::forward_as_tuple(std::forward<Args>(args)...));
     }
 
+    /**
+     * @brief 格式化并返回新字符串（核心实现；@c Format 系列与之等价）。
+     * @tparam Ret 返回字符串类型。
+     * @tparam FmtStr 格式串类型。
+     * @tparam Args 位置参数或 @c FormatArg 。
+     * @param[in] fmtStr 格式串。
+     * @param[in] args 参数。
+     * @return 格式化结果。
+     *
+     * @par Usage
+     * 位置参数（自动索引 @c {} ）与手动索引 @c {0} 、具名参数 @c FormatArg 可组合使用（同一格式串内不可混用自动与手动索引）。
+     * @code
+     * using namespace CuStr;
+     * auto a = Format("answer={}", 42);                    // "answer=42"
+     * auto b = Format("{0} + {1} = {2}", 1, 2, 3);       // 手动索引
+     * auto c = Format("user={name}, id={id}",
+     *                 FormatArg("name", "alice"),
+     *                 FormatArg("id", 7));                  // 具名参数
+     * @endcode
+     *
+     * @note 另有 @c Format 、@c FormatW 、@c FormatU8 等按编码命名的返回类型重载。
+     */
     template <typename Ret, typename FmtStr, typename... Args>
     [[nodiscard]] Ret FormatAs(const FmtStr &fmtStr, Args &&...args)
     {
@@ -2754,6 +3392,18 @@ namespace CuStr
         return buf;
     }
 
+    /**
+     * @brief 格式化并返回结果（@c Format / @c FormatW / @c FormatU8 等由宏展开，均委托 @c FormatAs ）。
+     * @details 占位符、具名参数与示例用法见 @ref FormatAs 。
+     *
+     * @par Usage
+     * @code
+     * using CuStr::Format;
+     * using CuStr::FormatArg;
+     * auto s = Format("x={}", 1);
+     * auto t = Format("id={id}", FormatArg("id", 100));
+     * @endcode
+     */
 #define CuStr__FormatImpl(type, func)                                  \
     template <typename FmtStr, typename... Args>                       \
     [[nodiscard]] type func(const FmtStr &fmtStr, Args &&...args)      \
@@ -2767,12 +3417,25 @@ namespace CuStr
 
 #pragma region Utf8
 
+    /**
+     * @brief 将任意路径可接受的字符串转为 UTF-8 存储（@c path::u8string() ）。
+     * @tparam Str 源字符串类型。
+     * @param[in] str 源字符串。
+     * @return UTF-8 字节序列（类型随编译选项为 @c std::u8string 或 @c std::string 等）。
+     */
     template <typename Str>
     [[nodiscard]] auto ToUtf8(const Str &str)
     {
         return std::filesystem::path(str).u8string();
     }
 
+    /**
+     * @brief 从 UTF-8 字节串解码为 @c Str 编码的字符串。
+     * @tparam Str 目标字符串类型。
+     * @param[in] utf8 UTF-8 编码的字节串（语义为窄 @c std::string ）。
+     * @return 目标编码字符串。
+     * @note 另有 @c FromUtf8 、@c FromUtf8W 、@c FromUtf8U8 等重载。
+     */
     template <typename Str>
     [[nodiscard]] Str FromUtf8As(const std::string &utf8)
     {
@@ -2793,11 +3456,21 @@ namespace CuStr
 
     CuStr__Suit2(CuStr__FromUtf8Impl, FromUtf8);
 
+    /**
+     * @brief 将“脏”UTF-8 字节视图转为 @c U8StringViewType （无校验，按字节 reinterpret）。
+     * @param[in] str 原始 UTF-8 字节视图。
+     * @return UTF-8 视图。
+     */
     [[nodiscard]] inline U8StringViewType FromDirtyUtf8String(const std::string_view &str)
     {
         return {reinterpret_cast<const U8StringViewType::value_type *>(str.data()), str.length()};
     }
 
+    /**
+     * @brief 将 @c U8StringViewType 转为可存入 @c std::string 的脏 UTF-8 字节。
+     * @param[in] str UTF-8 视图。
+     * @return 字节等价的 @c std::string 。
+     */
     [[nodiscard]] inline std::string ToDirtyUtf8String(const U8StringViewType &str)
     {
         return {reinterpret_cast<const char *>(str.data()), str.length()};
@@ -2805,17 +3478,30 @@ namespace CuStr
 
 #ifndef CU_STR_USE_CHAR8
     // With -fno-char8_t, path::u8string() returns std::string.
+    /**
+     * @brief 无 @c char8_t 时对已是脏 UTF-8 的 @c std::string 的恒等转换。
+     * @param[in] str UTF-8 字节串。
+     */
     [[nodiscard]] inline std::string ToDirtyUtf8String(const std::string &str)
     {
         return str;
     }
 
+    /**
+     * @brief 无 @c char8_t 时从 @c string_view 拷贝脏 UTF-8 字节。
+     * @param[in] str UTF-8 字节视图。
+     */
     [[nodiscard]] inline std::string ToDirtyUtf8String(const std::string_view &str)
     {
         return std::string{str};
     }
 #endif
 
+    /**
+     * @brief 将 @c U8StringViewType 转为 @c std::string_view （脏 UTF-8 字节视图）。
+     * @param[in] str UTF-8 视图。
+     * @return 脏 UTF-8 的 @c std::string_view 。
+     */
     [[nodiscard]] inline std::string_view ToDirtyUtf8StringView(const U8StringViewType &str)
     {
         return {reinterpret_cast<const char *>(str.data()), str.length()};
@@ -2824,6 +3510,15 @@ namespace CuStr
 #pragma endregion Utf8
 
 #pragma region Replace
+    /**
+     * @brief 将子串全部替换为另一子串（就地修改，非重叠从左到右扫描）。
+     * @tparam Str 被修改字符串类型。
+     * @tparam OldStr 待查找子串类型。
+     * @tparam NewStr 替换内容类型。
+     * @param[inout] str 目标字符串。
+     * @param[in] oldStr 要查找的子串。
+     * @param[in] newStr 替换为的内容。
+     */
     template <typename Str, typename OldStr, typename NewStr>
     void ReplaceTo(Str &str, const OldStr &oldStr, const NewStr &newStr)
     {
@@ -2839,6 +3534,18 @@ namespace CuStr
         }
     }
 
+    /**
+     * @brief 全子串替换后返回新字符串。
+     * @tparam Ret 返回字符串类型。
+     * @tparam Str 源字符串类型。
+     * @tparam OldStr 查找子串类型。
+     * @tparam NewStr 替换子串类型。
+     * @param[in] str 源字符串。
+     * @param[in] oldStr 待替换子串。
+     * @param[in] newStr 新子串。
+     * @return 替换后的副本。
+     * @note 另有 @c Replace 、@c ReplaceW 、@c ReplaceU8 等重载。
+     */
     template <typename Ret, typename Str, typename OldStr, typename NewStr>
     [[nodiscard]] Ret ReplaceAs(const Str &str, const OldStr &oldStr, const NewStr &newStr)
     {
@@ -2856,7 +3563,7 @@ namespace CuStr
 
     CuStr__Suit2(CuStr__ReplaceImpl, Replace);
 #pragma endregion Replace
-} // namespace String
+} // namespace CuStr
 
 #undef NewStringImpl
 #undef NewString

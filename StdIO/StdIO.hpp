@@ -16,8 +16,14 @@
 #include <Windows.h>
 #endif
 
+/**
+ * @namespace CuConsole
+ * @brief 控制台彩色文本输出。
+ */
 namespace CuConsole
 {
+	/** @brief 控制台前景色。 */
+	
 	enum class Color
 	{
 		Red,
@@ -74,17 +80,31 @@ namespace CuConsole
 		}
 	}
 
+	/**
+	 * @brief 设置后续 @c Write / @c WriteLine 使用的前景颜色。
+	 * @param[in] color 控制台前景色。
+	 */
 	inline void SetForegroundColor(const Color &color)
 	{
 		Detail::ForegroundColor = color;
 	}
 
+	/**
+	 * @brief 向标准输出彩色打印（无换行）。
+	 * @tparam Args 可流式输出类型。
+	 * @param[in] args 待打印片段。
+	 */
 	template <typename... Args>
 	void Write(Args &&...args)
 	{
 		Detail::WriteImpl<false>(std::cout, std::forward<Args>(args)...);
 	}
 
+	/**
+	 * @brief 向标准输出彩色打印并换行。
+	 * @tparam Args 可流式输出类型。
+	 * @param[in] args 待打印片段。
+	 */
 	template <typename... Args>
 	void WriteLine(Args &&...args)
 	{
@@ -93,12 +113,22 @@ namespace CuConsole
 
 	namespace Error
 	{
+		/**
+		 * @brief 向标准错误彩色打印（无换行）。
+		 * @tparam Args 可流式输出的类型。
+		 * @param[in] args 待打印片段。
+		 */
 		template <typename... Args>
 		void Write(Args &&...args)
 		{
 			Detail::WriteImpl<false>(std::cerr, std::forward<Args>(args)...);
 		}
 
+		/**
+		 * @brief 向标准错误彩色打印并换行。
+		 * @tparam Args 可流式输出的类型。
+		 * @param[in] args 待打印片段。
+		 */
 		template <typename... Args>
 		void WriteLine(Args &&...args)
 		{

@@ -9,8 +9,17 @@
 
 #include <ctime>
 
+/**
+ * @namespace CuTime
+ * @brief 线程安全的 @c gmtime / @c localtime 包装。
+ */
 namespace CuTime
 {
+	/**
+	 * @brief 将 @p time 转为 UTC 并写入 @p gmt 。
+	 * @param[out] gmt UTC broken-down 时间
+	 * @param[in] time 输入日历时间
+	 */
 	inline void Gmt(tm *gmt, const time_t *time)
 	{
 #ifdef CU_UTIL_PLATFORM_WINDOWS
@@ -20,6 +29,11 @@ namespace CuTime
 #endif
 	}
 
+	/**
+	 * @brief 将 @p time 转为本地时间并写入 @p local 。
+	 * @param[out] local 本地 broken-down 时间
+	 * @param[in] time 输入日历时间
+	 */
 	inline void Local(tm *local, const time_t *time)
 	{
 #ifdef CU_UTIL_PLATFORM_WINDOWS

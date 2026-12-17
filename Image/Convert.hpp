@@ -3,107 +3,474 @@
 /**
  * @file Convert.hpp
  * @brief 图像后端间/像素类型间转换。
- * @note 同像素类型优先按行拷贝；跨像素类型走 @c Color::Converter 逐像素转换。
+ * @note 同像素：按行拷贝；跨像素：有 Native 引擎的 Dest 默认走引擎，传 @c ConvertOptions 强制 Pixel（@c Color::Converter + @c CuParallel::Map）。
+ *
+ * @par Usage
+ * @code
+ * ImageRGB src;
+ * CuImg::LoadFile(path, src);
+ * ImageRGBA dst;
+ * CuImg::Convert(src, dst);
+ *
+ * ImageRGB_STB stbImg;
+ * CuImg::LoadFile(path, stbImg);
+ * ImageRGB noneImg;
+ * CuImg::Convert(stbImg, noneImg);
+ * @endcode
  */
 
 #include "Image.hpp"
+#include "../Parallel/Parallel.hpp"
 
 namespace CuImg
 {
-    namespace Detail
-    {
-        template <Backend DestB, typename T, Backend SrcB>
-            requires CreateableImage<Image<T, DestB>>
-        void ConvertImageByLine(const Image<T, SrcB> &src, Image<T, DestB> &dest)
-        {
-            const auto srcW = src.Width();
-            const auto srcH = src.Height();
-            const auto srcLinesize = src.Linesize();
+	/**
+	 * @brief Pixel 路径选项：并行开关 + @c Color::Converter 。
+	 * @tparam SrcT 源像素类型
+	 * @tparam DestT 目标像素类型
+	 */
+	template <typename SrcT, typename DestT>
+	struct ConvertOptions
+	{
+		/** @brief 是否用 @c CuParallel::Map 并行逐像素转换。 */
+		bool UseMultiThread = true;
+		/** @brief 自定义像素转换器；缺省为 @c Color::Converter&lt;SrcT, DestT&gt; 。 */
+		Color::Converter<SrcT, DestT> Converter{};
+	};
 
-            if (srcW != dest.Width() || srcH != dest.Height())
-            {
-                dest.GetContext().Create(srcW, srcH);
-            }
+	namespace Detail
+	{
+		template <typename Src, typename Dest>
+		void EnsureDestMatchesSrcSize(const Src &src, Dest &dest)
+		{
+			if (src.Width() != dest.Width() || src.Height() != dest.Height())
+			{
+				if constexpr (requires { dest.Create(src.Width(), src.Height()); })
+					dest.Create(src.Width(), src.Height());
+				else
+					dest.GetContext().Create(src.Width(), src.Height());
+			}
+		}
 
-            const auto destW = dest.Width();
-            const auto destH = dest.Height();
-            const auto destLinesize = dest.Linesize();
+		template <typename Src, typename Dest>
+			requires ContinuousImageLike<Src> && CreateableImage<Dest> &&
+					 std::is_same_v<typename Src::PixelType, typename Dest::PixelType>
+		void ConvertImageByLine(const Src &src, Dest &dest)
+		{
+			using T = typename Src::PixelType;
+			const auto srcLinesize = src.Linesize();
 
-            const auto usedLinesize = destW * T::ColorSize();
+			EnsureDestMatchesSrcSize(src, dest);
 
-            if (srcLinesize == destLinesize)
-            {
-                std::copy_n(src.DataBytes(), dest.Size(), dest.DataBytes());
-            }
-            else
-            {
-                for (size_t i = 0; i < destH; ++i)
-                {
-                    std::copy_n(src.template Line<std::uint8_t>(i), usedLinesize, dest.template Line<std::uint8_t>(i));
-                }
-            }
-        }
+			const auto destW = dest.Width();
+			const auto destH = dest.Height();
+			const auto destLinesize = dest.Linesize();
+			const auto usedLinesize = destW * T::ColorSize();
 
-        template <typename Src, typename Dest>
-            requires CreateableImage<Dest>
-        void ConvertImageByPixel(const Src &src, Dest &dest)
-        {
-            if (src.Width() != dest.Width() || src.Height() != dest.Height())
-            {
-                dest.GetContext().Create(src.Width(), src.Height());
-            }
+			if (srcLinesize == destLinesize)
+				std::copy_n(src.DataBytes(), dest.Size(), dest.DataBytes());
+			else
+			{
+				for (size_t i = 0; i < destH; ++i)
+					std::copy_n(src.template Line<std::uint8_t>(i), usedLinesize, dest.template Line<std::uint8_t>(i));
+			}
+		}
 
-            auto sit = src.begin();
-            auto dit = dest.begin();
-            auto dEnd = dest.end();
-            for (; dit != dEnd; ++sit, ++dit)
-            {
-                const decltype(Src{}.At(0, 0)) raw = *sit;
-                decltype(Dest{}.At(0, 0)) pix{};
-                Color::Converter<std::remove_cv_t<decltype(raw)>, decltype(pix)>{}(raw, pix);
-                *dit = pix;
-            }
-        }
+		template <typename Src, typename Dest, typename Conv>
+			requires CreateableImage<Dest>
+		void ConvertImageByPixel(const Src &src, Dest &dest, const Conv &conv, const bool useMultiThread)
+		{
+			EnsureDestMatchesSrcSize(src, dest);
 
-    }
+			using SrcPix = std::remove_cvref_t<decltype(src.At(0, 0))>;
+			using DestPix = std::remove_cvref_t<decltype(dest.At(0, 0))>;
 
-    /** @brief 同像素类型连续图：按行/整缓冲拷贝到目标后端（目标须 @c Createable ）。 */
-    template <Backend DestB, typename T, Backend SrcB>
-        requires CreateableImage<Image<T, DestB>>
-    void Convert(const Image<T, SrcB> &src, Image<T, DestB> &dest)
-    {
-        Detail::ConvertImageByLine(src, dest);
-    }
+			if constexpr (requires {
+							  src.DataBytes();
+							  dest.DataBytes();
+							  SrcPix::ColorSize();
+							  DestPix::ColorSize();
+						  })
+			{
+				const auto w = src.Width();
+				const auto h = src.Height();
+				const auto srcStride = w * SrcPix::ColorSize();
+				const auto destStride = w * DestPix::ColorSize();
+				if (useMultiThread && src.Linesize() == srcStride && dest.Linesize() == destStride)
+				{
+					const auto *s = reinterpret_cast<const SrcPix *>(src.DataBytes());
+					auto *d = reinterpret_cast<DestPix *>(dest.DataBytes());
+					CuParallel::Map(s, s + w * h, d, [&](const SrcPix &raw) {
+						DestPix pix{};
+						conv(raw, pix);
+						return pix;
+					});
+					return;
+				}
+			}
 
-    /** @brief 跨像素类型连续图：逐像素 @c Color::Converter（目标须 @c Createable ）。 */
-    template <typename SrcT, Backend SrcB, typename DestT, Backend DestB>
-        requires CreateableImage<Image<DestT, DestB>>
-    void Convert(const Image<SrcT, SrcB> &src, Image<DestT, DestB> &dest)
-    {
-        Detail::ConvertImageByPixel(src, dest);
-    }
+			if constexpr (requires {
+							  src.begin();
+							  dest.begin();
+							  dest.end();
+						  })
+			{
+				auto sit = src.begin();
+				auto dit = dest.begin();
+				auto dEnd = dest.end();
+				for (; dit != dEnd; ++sit, ++dit)
+				{
+					const SrcPix raw = *sit;
+					DestPix pix{};
+					conv(raw, pix);
+					*dit = pix;
+				}
+			}
+			else
+			{
+				const auto w = src.Width();
+				const auto h = src.Height();
+				for (size_t y = 0; y < h; ++y)
+				{
+					for (size_t x = 0; x < w; ++x)
+					{
+						DestPix pix{};
+						conv(src.At(y, x), pix);
+						dest.Set(y, x, pix);
+					}
+				}
+			}
+		}
 
-    template <typename SrcT, Backend SrcB, typename DestT, Backend DestB>
-        requires CreateableImage<Image<DestT, DestB>>
-    void Convert(const DiscreteImage<SrcT, SrcB> &src, Image<DestT, DestB> &dest)
-    {
-        Detail::ConvertImageByPixel(src, dest);
-    }
+		template <typename Src, typename Dest>
+			requires CreateableImage<Dest>
+		void ConvertImageByPixel(const Src &src, Dest &dest)
+		{
+			using SrcPix = std::remove_cvref_t<decltype(src.At(0, 0))>;
+			using DestPix = std::remove_cvref_t<decltype(dest.At(0, 0))>;
+			ConvertImageByPixel(src, dest, Color::Converter<SrcPix, DestPix>{}, true);
+		}
+	}
+}
 
-    template <typename SrcT, Backend SrcB, typename DestT, Backend DestB>
-        requires CreateableImage<DiscreteImage<DestT, DestB>>
-    void Convert(const Image<SrcT, SrcB> &src, DiscreteImage<DestT, DestB> &dest)
-    {
-        Detail::ConvertImageByPixel(src, dest);
-    }
+#ifdef CU_IMG_HAS_FFMPEG
+#include "Convert_FFmpeg.hpp"
+#endif
+#ifdef CU_IMG_HAS_OPENCV
+#include "Convert_OpenCV.hpp"
+#endif
+#ifdef CU_IMG_HAS_QT
+#include "Convert_QT.hpp"
+#endif
+#ifdef CU_IMG_HAS_WXWIDGETS
+#include "Convert_wxWidgets.hpp"
+#endif
+#ifdef CU_IMG_HAS_GRAPHICSMAGICK
+#include "Convert_GraphicsMagick.hpp"
+#endif
+#ifdef CU_IMG_HAS_DIRECTXTEX
+#include "Convert_DirectXTex.hpp"
+#endif
 
-    template <typename SrcT, Backend SrcB, typename DestT, Backend DestB>
-        requires CreateableImage<DiscreteImage<DestT, DestB>>
-    void Convert(const DiscreteImage<SrcT, SrcB> &src, DiscreteImage<DestT, DestB> &dest)
-    {
-        Detail::ConvertImageByPixel(src, dest);
-    }
+namespace CuImg
+{
+	namespace Detail
+	{
+		template <typename SrcT, Backend SrcB, typename DestT, Backend DestB>
+		consteval bool DestHasNativeConvert()
+		{
+			return BackendTraits<DestB>::ConvertEngine != NativeConvertEngine::None;
+		}
 
+		template <typename Src, typename DestT>
+			requires ContinuousImageLike<Src> && CreateableImage<Image<DestT, Backend::FFmpeg>>
+		void ConvertImageNativeDefault(const Src &src, Image<DestT, Backend::FFmpeg> &dest)
+		{
+#ifdef CU_IMG_HAS_FFMPEG
+			ConvertImageBySws(src, dest, SwsOptions{});
+#else
+			ConvertImageByPixel(src, dest);
+#endif
+		}
+
+		template <typename Src, typename DestT>
+			requires ContinuousImageLike<Src> && CreateableImage<Image<DestT, Backend::OpenCV>>
+		void ConvertImageNativeDefault(const Src &src, Image<DestT, Backend::OpenCV> &dest)
+		{
+			using SrcT = typename Src::PixelType;
+#ifdef CU_IMG_HAS_OPENCV
+			if constexpr (OpenCvCvtSupports<SrcT, DestT>())
+				ConvertImageByOpenCvCvt(src, dest, OpenCvCvtOptions{});
+			else
+				ConvertImageByPixel(src, dest);
+#else
+			ConvertImageByPixel(src, dest);
+#endif
+		}
+
+		template <typename Src, typename DestT>
+			requires ContinuousImageLike<Src> && CreateableImage<Image<DestT, Backend::QT>>
+		void ConvertImageNativeDefault(const Src &src, Image<DestT, Backend::QT> &dest)
+		{
+#ifdef CU_IMG_HAS_QT
+			ConvertImageByQt(src, dest, QtConvertOptions{});
+#else
+			ConvertImageByPixel(src, dest);
+#endif
+		}
+
+		template <typename Src, typename DestT>
+			requires ContinuousImageLike<Src> && CreateableImage<Image<DestT, Backend::DirectXTex>>
+		void ConvertImageNativeDefault(const Src &src, Image<DestT, Backend::DirectXTex> &dest)
+		{
+#ifdef CU_IMG_HAS_DIRECTXTEX
+			if constexpr (std::is_same_v<DestT, CuRGBA>)
+				ConvertImageByDirectXTex(src, dest, DirectXTexConvertOptions{});
+			else
+				ConvertImageByPixel(src, dest);
+#else
+			ConvertImageByPixel(src, dest);
+#endif
+		}
+
+		template <typename Src, typename DestT>
+			requires CreateableImage<DiscreteImage<DestT, Backend::GraphicsMagick>>
+		void ConvertImageNativeDefault(const Src &src, DiscreteImage<DestT, Backend::GraphicsMagick> &dest)
+		{
+#ifdef CU_IMG_HAS_GRAPHICSMAGICK
+			ConvertImageByGraphicsMagick(src, dest, GraphicsMagickConvertOptions{});
+#else
+			ConvertImageByPixel(src, dest);
+#endif
+		}
+
+		template <typename Src, typename DestT>
+			requires CreateableImage<DiscreteImage<DestT, Backend::wxWidgets>>
+		void ConvertImageNativeDefault(const Src &src, DiscreteImage<DestT, Backend::wxWidgets> &dest)
+		{
+#ifdef CU_IMG_HAS_WXWIDGETS
+			ConvertImageByWx(src, dest, WxConvertOptions{});
+#else
+			ConvertImageByPixel(src, dest);
+#endif
+		}
+
+		template <typename Src, typename DestT, Backend DestB>
+			requires ContinuousImageLike<Src> && CreateableImage<Image<DestT, DestB>>
+		void ConvertImageCross(const Src &src, Image<DestT, DestB> &dest)
+		{
+			if constexpr (BackendTraits<DestB>::ConvertEngine != NativeConvertEngine::None)
+				ConvertImageNativeDefault(src, dest);
+			else
+				ConvertImageByPixel(src, dest);
+		}
+
+		template <typename Src, typename DestT, Backend DestB>
+			requires CreateableImage<DiscreteImage<DestT, DestB>>
+		void ConvertImageCross(const Src &src, DiscreteImage<DestT, DestB> &dest)
+		{
+			if constexpr (BackendTraits<DestB>::ConvertEngine != NativeConvertEngine::None)
+				ConvertImageNativeDefault(src, dest);
+			else
+				ConvertImageByPixel(src, dest);
+		}
+	}
+
+	/**
+	 * @brief 同像素类型连续图：按行/整缓冲拷贝到目标后端。
+	 */
+	template <typename Src, typename DestT, Backend DestB>
+		requires ContinuousImageLike<Src> && CreateableImage<Image<DestT, DestB>> &&
+				 std::is_same_v<typename Src::PixelType, DestT>
+	void Convert(const Src &src, Image<DestT, DestB> &dest)
+	{
+		Detail::ConvertImageByLine(src, dest);
+	}
+
+	/**
+	 * @brief 跨像素连续图：Dest 有 Native 引擎则走引擎，否则 Pixel。
+	 */
+	template <typename Src, typename DestT, Backend DestB>
+		requires ContinuousImageLike<Src> && CreateableImage<Image<DestT, DestB>> &&
+				 (!std::is_same_v<typename Src::PixelType, DestT>)
+	void Convert(const Src &src, Image<DestT, DestB> &dest)
+	{
+		Detail::ConvertImageCross(src, dest);
+	}
+
+	/** @brief 强制 Pixel 路径（同像素仍 ByLine）。 */
+	template <typename Src, typename DestT, Backend DestB>
+		requires ContinuousImageLike<Src> && CreateableImage<Image<DestT, DestB>>
+	void Convert(const Src &src, Image<DestT, DestB> &dest, const ConvertOptions<typename Src::PixelType, DestT> &opts)
+	{
+		if constexpr (std::is_same_v<typename Src::PixelType, DestT>)
+			Detail::ConvertImageByLine(src, dest);
+		else
+			Detail::ConvertImageByPixel(src, dest, opts.Converter, opts.UseMultiThread);
+	}
+
+#ifdef CU_IMG_HAS_FFMPEG
+	/** @brief 指定 @c SwsOptions 的 FFmpeg 转换（同像素仍按行拷贝）。 */
+	template <typename Src, typename DestT>
+		requires ContinuousImageLike<Src> && CreateableImage<Image<DestT, Backend::FFmpeg>>
+	void Convert(const Src &src, Image<DestT, Backend::FFmpeg> &dest, const SwsOptions &opt)
+	{
+		if constexpr (std::is_same_v<typename Src::PixelType, DestT>)
+			Detail::ConvertImageByLine(src, dest);
+		else
+			Detail::ConvertImageBySws(src, dest, opt);
+	}
+#endif
+
+#ifdef CU_IMG_HAS_OPENCV
+	/** @brief 指定 @c OpenCvCvtOptions 的 OpenCV 转换（同像素仍按行拷贝）。 */
+	template <typename Src, typename DestT>
+		requires ContinuousImageLike<Src> && CreateableImage<Image<DestT, Backend::OpenCV>> &&
+				 (std::is_same_v<typename Src::PixelType, DestT> ||
+				  Detail::OpenCvCvtSupports<typename Src::PixelType, DestT>())
+	void Convert(const Src &src, Image<DestT, Backend::OpenCV> &dest, const OpenCvCvtOptions &opt)
+	{
+		if constexpr (std::is_same_v<typename Src::PixelType, DestT>)
+			Detail::ConvertImageByLine(src, dest);
+		else
+			Detail::ConvertImageByOpenCvCvt(src, dest, opt);
+	}
+#endif
+
+#ifdef CU_IMG_HAS_QT
+	/** @brief 指定 @c QtConvertOptions 的 Qt 转换（同像素仍按行拷贝）。 */
+	template <typename Src, typename DestT>
+		requires ContinuousImageLike<Src> && CreateableImage<Image<DestT, Backend::QT>>
+	void Convert(const Src &src, Image<DestT, Backend::QT> &dest, const QtConvertOptions &opt)
+	{
+		if constexpr (std::is_same_v<typename Src::PixelType, DestT>)
+			Detail::ConvertImageByLine(src, dest);
+		else
+			Detail::ConvertImageByQt(src, dest, opt);
+	}
+#endif
+
+#ifdef CU_IMG_HAS_WXWIDGETS
+	/** @brief 连续图 → wxWidgets 离散图（@c WxConvertOptions）。 */
+	template <typename SrcT, Backend SrcB, typename DestT>
+		requires CreateableImage<DiscreteImage<DestT, Backend::wxWidgets>>
+	void Convert(const Image<SrcT, SrcB> &src, DiscreteImage<DestT, Backend::wxWidgets> &dest, const WxConvertOptions &opt)
+	{
+		Detail::ConvertImageByWx(src, dest, opt);
+	}
+
+	/** @brief 离散图 → wxWidgets 离散图（@c WxConvertOptions）。 */
+	template <typename SrcT, Backend SrcB, typename DestT>
+		requires CreateableImage<DiscreteImage<DestT, Backend::wxWidgets>>
+	void Convert(const DiscreteImage<SrcT, SrcB> &src, DiscreteImage<DestT, Backend::wxWidgets> &dest, const WxConvertOptions &opt)
+	{
+		Detail::ConvertImageByWx(src, dest, opt);
+	}
+#endif
+
+#ifdef CU_IMG_HAS_GRAPHICSMAGICK
+	/** @brief 连续图 → GraphicsMagick 离散图（@c GraphicsMagickConvertOptions）。 */
+	template <typename SrcT, Backend SrcB, typename DestT>
+		requires CreateableImage<DiscreteImage<DestT, Backend::GraphicsMagick>>
+	void Convert(const Image<SrcT, SrcB> &src, DiscreteImage<DestT, Backend::GraphicsMagick> &dest, const GraphicsMagickConvertOptions &opt)
+	{
+		Detail::ConvertImageByGraphicsMagick(src, dest, opt);
+	}
+
+	/** @brief 离散图 → GraphicsMagick 离散图（@c GraphicsMagickConvertOptions）。 */
+	template <typename SrcT, Backend SrcB, typename DestT>
+		requires CreateableImage<DiscreteImage<DestT, Backend::GraphicsMagick>>
+	void Convert(const DiscreteImage<SrcT, SrcB> &src, DiscreteImage<DestT, Backend::GraphicsMagick> &dest,
+				 const GraphicsMagickConvertOptions &opt)
+	{
+		Detail::ConvertImageByGraphicsMagick(src, dest, opt);
+	}
+#endif
+
+#ifdef CU_IMG_HAS_DIRECTXTEX
+	/** @brief 连续图 → DirectXTex 连续 @c CuRGBA 图（@c DirectXTexConvertOptions）。
+	 *  @note 无选项的 Convert(src, Image DirectXTex) 走通用路径：同像素 ByLine，跨像素 ConvertImageCross→NativeDefault。
+	 */
+	template <typename SrcT, Backend SrcB>
+		requires CreateableImage<Image<CuRGBA, Backend::DirectXTex>>
+	void Convert(const Image<SrcT, SrcB> &src, Image<CuRGBA, Backend::DirectXTex> &dest, const DirectXTexConvertOptions &opt)
+	{
+		Detail::ConvertImageByDirectXTex(src, dest, opt);
+	}
+
+	/** @brief 连续图 → DirectXTex 连续 @c CuRGBA 图，强制 Pixel 路径（@c ConvertOptions）。 */
+	template <typename SrcT, Backend SrcB>
+		requires CreateableImage<Image<CuRGBA, Backend::DirectXTex>>
+	void Convert(const Image<SrcT, SrcB> &src, Image<CuRGBA, Backend::DirectXTex> &dest, const ConvertOptions<SrcT, CuRGBA> &opts)
+	{
+		dest.GetContext().Create(src.Width(), src.Height());
+		ImageRGBA tmp{};
+		Detail::ConvertImageByPixel(src, tmp, opts.Converter, opts.UseMultiThread);
+		const auto rowBytes = src.Width() * CuRGBA::ColorSize();
+		for (size_t y = 0; y < src.Height(); ++y)
+			std::memcpy(dest.DataBytes() + y * dest.Linesize(), tmp.template Line<std::uint8_t>(y), rowBytes);
+	}
+#endif
+
+	/**
+	 * @brief 离散图源 → 连续图目标（逐像素；Dest 有平面 Native 时因离散源改 Pixel）。
+	 */
+	template <typename SrcT, Backend SrcB, typename DestT, Backend DestB>
+		requires CreateableImage<Image<DestT, DestB>>
+	void Convert(const DiscreteImage<SrcT, SrcB> &src, Image<DestT, DestB> &dest)
+	{
+		Detail::ConvertImageByPixel(src, dest);
+	}
+
+	/** @brief 离散图源 → 连续图目标，强制 Pixel 路径（@c ConvertOptions）。 */
+	template <typename SrcT, Backend SrcB, typename DestT, Backend DestB>
+		requires CreateableImage<Image<DestT, DestB>>
+	void Convert(const DiscreteImage<SrcT, SrcB> &src, Image<DestT, DestB> &dest, const ConvertOptions<SrcT, DestT> &opts)
+	{
+		Detail::ConvertImageByPixel(src, dest, opts.Converter, opts.UseMultiThread);
+	}
+
+	/**
+	 * @brief 连续图源 → 离散图目标（Dest 有 Native 引擎则走引擎，否则 Pixel）。
+	 */
+	template <typename SrcT, Backend SrcB, typename DestT, Backend DestB>
+		requires CreateableImage<DiscreteImage<DestT, DestB>>
+	void Convert(const Image<SrcT, SrcB> &src, DiscreteImage<DestT, DestB> &dest)
+	{
+		Detail::ConvertImageCross(src, dest);
+	}
+
+	/** @brief 连续图源 → 离散图目标，强制 Pixel 路径（@c ConvertOptions）。 */
+	template <typename SrcT, Backend SrcB, typename DestT, Backend DestB>
+		requires CreateableImage<DiscreteImage<DestT, DestB>>
+	void Convert(const Image<SrcT, SrcB> &src, DiscreteImage<DestT, DestB> &dest, const ConvertOptions<SrcT, DestT> &opts)
+	{
+		Detail::ConvertImageByPixel(src, dest, opts.Converter, opts.UseMultiThread);
+	}
+
+	/**
+	 * @brief 离散图 → 离散图（Dest 有 Native 引擎则走引擎，否则 Pixel）。
+	 */
+	template <typename SrcT, Backend SrcB, typename DestT, Backend DestB>
+		requires CreateableImage<DiscreteImage<DestT, DestB>>
+	void Convert(const DiscreteImage<SrcT, SrcB> &src, DiscreteImage<DestT, DestB> &dest)
+	{
+		Detail::ConvertImageCross(src, dest);
+	}
+
+	/** @brief 离散图 → 离散图，强制 Pixel 路径（@c ConvertOptions）。 */
+	template <typename SrcT, Backend SrcB, typename DestT, Backend DestB>
+		requires CreateableImage<DiscreteImage<DestT, DestB>>
+	void Convert(const DiscreteImage<SrcT, SrcB> &src, DiscreteImage<DestT, DestB> &dest, const ConvertOptions<SrcT, DestT> &opts)
+	{
+		Detail::ConvertImageByPixel(src, dest, opts.Converter, opts.UseMultiThread);
+	}
+
+    /**
+     * @brief 转换并返回 @c Image&lt;DestT,DestB&gt; 。
+     * @param[in] img 源图
+     * @return 新图像
+     */
     template <typename DestT, Backend DestB, typename SrcT, Backend SrcB>
         requires CreateableImage<Image<DestT, DestB>>
     Image<DestT, DestB> ConvertToImage(const Image<SrcT, SrcB> &img)
@@ -113,6 +480,15 @@ namespace CuImg
         return ret;
     }
 
+    /**
+     * @brief 离散图源 → 新连续图。
+     * @tparam DestT 目标像素类型
+     * @tparam DestB 目标后端
+     * @tparam SrcT 源像素类型
+     * @tparam SrcB 源后端
+     * @param[in] img 源离散图
+     * @return 转换后的连续图
+     */
     template <typename DestT, Backend DestB, typename SrcT, Backend SrcB>
         requires CreateableImage<Image<DestT, DestB>>
     Image<DestT, DestB> ConvertToImage(const DiscreteImage<SrcT, SrcB> &img)
@@ -122,6 +498,15 @@ namespace CuImg
         return ret;
     }
 
+    /**
+     * @brief 连续图源 → 新离散图。
+     * @tparam DestT 目标像素类型
+     * @tparam DestB 目标后端
+     * @tparam SrcT 源像素类型
+     * @tparam SrcB 源后端
+     * @param[in] img 源连续图
+     * @return 转换后的离散图
+     */
     template <typename DestT, Backend DestB, typename SrcT, Backend SrcB>
         requires CreateableImage<DiscreteImage<DestT, DestB>>
     DiscreteImage<DestT, DestB> ConvertToDiscreteImage(const Image<SrcT, SrcB> &img)
@@ -131,6 +516,15 @@ namespace CuImg
         return ret;
     }
 
+    /**
+     * @brief 离散图源 → 新离散图。
+     * @tparam DestT 目标像素类型
+     * @tparam DestB 目标后端
+     * @tparam SrcT 源像素类型
+     * @tparam SrcB 源后端
+     * @param[in] img 源离散图
+     * @return 转换后的离散图
+     */
     template <typename DestT, Backend DestB, typename SrcT, Backend SrcB>
         requires CreateableImage<DiscreteImage<DestT, DestB>>
     DiscreteImage<DestT, DestB> ConvertToDiscreteImage(const DiscreteImage<SrcT, SrcB> &img)
@@ -140,6 +534,10 @@ namespace CuImg
         return ret;
     }
 
+/** @def CuImg__MakeConvertBackendImpl
+ *  @brief 内部：生成固定目标后端 @c be 的 @c Convert_* / @c ConvertTo* 便捷函数。
+ *  @hideinitializer
+ */
 #define CuImg__MakeConvertBackendImpl(c, be, suffix, Discrete)                                                                                                        \
     template <typename T, Backend B>                                                                                                                                  \
     void Convert_##Discrete##Image##c##suffix(const Image<T, B> &src, Discrete##Image<Cu##c, Backend::be> &dest) { Convert(src, dest); }                              \
@@ -150,9 +548,16 @@ namespace CuImg
     template <typename T, Backend B>                                                                                                                                  \
     Discrete##Image<Cu##c, Backend::be> ConvertTo##Discrete##Image##c##suffix(const DiscreteImage<T, B> &img) { return ConvertTo##Discrete##Image<Cu##c, Backend::be>(img); }
 
+/** @def CuImg_MakeConvertBackend
+ *  @brief 注册转换到 Image&lt;CuC, Backend::be&gt; 的便捷 API。
+ */
 #define CuImg_MakeConvertBackend(c, be) CuImg__MakeConvertBackendImpl(c, be, _##be, )
+/** @def CuImg_MakeConvertDiscreteBackend
+ *  @brief 注册转换到 DiscreteImage&lt;CuC, Backend::be&gt; 的便捷 API。
+ */
 #define CuImg_MakeConvertDiscreteBackend(c, be) CuImg__MakeConvertBackendImpl(c, be, _##be, Discrete)
 
+    /** @cond CuImgConvertMacros */
     // Backend::None（默认 sRGB 缓冲）
     CuImg__MakeConvertBackendImpl(Gray, None, , );
     CuImg__MakeConvertBackendImpl(Gray16, None, , );
@@ -221,114 +626,71 @@ namespace CuImg
 #endif
 
 #ifdef CU_IMG_HAS_FFMPEG
+    CuImg_MakeConvertBackend(Gray, FFmpeg);
+    CuImg_MakeConvertBackend(Gray16, FFmpeg);
     CuImg_MakeConvertBackend(RGB, FFmpeg);
+    CuImg_MakeConvertBackend(RGB16, FFmpeg);
+    CuImg_MakeConvertBackend(RGB32f, FFmpeg);
     CuImg_MakeConvertBackend(RGBA, FFmpeg);
+    CuImg_MakeConvertBackend(RGBA16, FFmpeg);
     CuImg_MakeConvertBackend(BGR, FFmpeg);
 #endif
+    /** @endcond */
 
-    namespace Detail
-    {
-        template <typename RefImage>
-        void ConvertToRefImpl(std::uint8_t *data, size_t width, size_t height, size_t linesize, RefImage &ref)
-        {
-            ref.GetContext().SetSource(data, width, height, linesize);
-        }
-
-        template <typename RefImage>
-        void ConvertToRefImpl(const std::uint8_t *data, size_t width, size_t height, size_t linesize, RefImage &ref)
-        {
-            ref.GetContext().SetSource(data, width, height, linesize);
-        }
-
-        template <typename SrcImage, typename RefImage>
-        void ConvertToRefImpl(SrcImage &src, RefImage &ref)
-        {
-            ref.GetContext().SetSource(src.DataBytes(), src.Width(), src.Height(), src.Linesize());
-        }
-    }
-
-    template <typename T>
-    void ConvertToRef(std::uint8_t *data, const size_t width, const size_t height, const size_t linesize, Image<T, Backend::Ref> &ref)
-    {
-        Detail::ConvertToRefImpl<Image<T, Backend::Ref>>(data, width, height, linesize, ref);
-    }
-
-    template <typename T>
-    Image<T, Backend::Ref> ConvertToRef(std::uint8_t *data, size_t width, size_t height, size_t linesize)
-    {
-        Image<T, Backend::Ref> ret;
-        ConvertToRef(data, width, height, linesize, ret);
-        return ret;
-    }
-
+    /**
+     * @brief 从连续图建立可写 @c ImageView。
+     * @tparam T 像素类型
+     * @tparam Src 源后端
+     * @param[in] img 源连续图
+     * @return 非拥有可写视图
+     */
     template <typename T, Backend Src>
-    void ConvertToRef(Image<T, Src> &src, Image<T, Backend::Ref> &ref)
+    [[nodiscard]] ImageView<T> ToImageView(Image<T, Src> &img)
     {
-        Detail::ConvertToRefImpl(src, ref);
+        return ImageView<T>(img);
     }
 
-    template <typename T, Backend Src>
-    Image<T, Backend::Ref> ConvertToRef(Image<T, Src> &src)
-    {
-        Image<T, Backend::Ref> ret{};
-        ConvertToRef(src, ret);
-        return ret;
-    }
-
+    /**
+     * @brief 从外部可写缓冲建立 @c ImageView。
+     * @tparam T 像素类型
+     * @param[in] data 像素字节指针
+     * @param[in] width 宽度
+     * @param[in] height 高度
+     * @param[in] linesize 行跨度
+     * @return 非拥有可写视图
+     */
     template <typename T>
-    void ConvertToConstRef(const std::uint8_t *data, const size_t width, const size_t height, const size_t linesize, Image<T, Backend::ConstRef> &ref)
+    [[nodiscard]] ImageView<T> ToImageView(std::uint8_t *data, const size_t width, const size_t height, const size_t linesize)
     {
-        Detail::ConvertToRefImpl<Image<T, Backend::ConstRef>>(data, width, height, linesize, ref);
+        return ImageView<T>(data, width, height, linesize);
     }
 
+    /**
+     * @brief 从连续图建立只读 @c ConstImageView。
+     * @tparam T 像素类型
+     * @tparam Src 源后端
+     * @param[in] img 源连续图
+     * @return 非拥有只读视图
+     */
+    template <typename T, Backend Src>
+    [[nodiscard]] ConstImageView<T> ToConstImageView(const Image<T, Src> &img)
+    {
+        return ConstImageView<T>(img);
+    }
+
+    /**
+     * @brief 从外部只读缓冲建立 @c ConstImageView。
+     * @tparam T 像素类型
+     * @param[in] data 只读像素指针
+     * @param[in] width 宽度
+     * @param[in] height 高度
+     * @param[in] linesize 行跨度
+     * @return 非拥有只读视图
+     */
     template <typename T>
-    Image<T, Backend::ConstRef> ConvertToConstRef(const std::uint8_t *data, size_t width, size_t height, size_t linesize)
+    [[nodiscard]] ConstImageView<T> ToConstImageView(const std::uint8_t *data, const size_t width, const size_t height, const size_t linesize)
     {
-        Image<T, Backend::ConstRef> ret;
-        ConvertToConstRef(data, width, height, linesize, ret);
-        return ret;
+        return ConstImageView<T>(data, width, height, linesize);
     }
-
-    template <typename T, Backend Src>
-    void ConvertToConstRef(const Image<T, Src> &src, Image<T, Backend::ConstRef> &ref)
-    {
-        Detail::ConvertToRefImpl(src, ref);
-    }
-
-    template <typename T, Backend Src>
-    Image<T, Backend::ConstRef> ConvertToConstRef(const Image<T, Src> &src)
-    {
-        Image<T, Backend::ConstRef> ret{};
-        ConvertToConstRef(src, ret);
-        return ret;
-    }
-
-#define CuImg__MakeConvertRawToRef(ref, color, constOpt)                                                                                  \
-    inline Image<Cu##color, Backend::ref> ConvertTo##ref##_##color(constOpt std::uint8_t *data, size_t width, size_t height, size_t linesize) \
-    {                                                                                                                                     \
-        return ConvertTo##ref<Cu##color>(data, width, height, linesize);                                                                  \
-    }
-
-    CuImg__MakeConvertRawToRef(Ref, Gray, );
-    CuImg__MakeConvertRawToRef(Ref, Gray16, );
-    CuImg__MakeConvertRawToRef(Ref, RGB, );
-    CuImg__MakeConvertRawToRef(Ref, RGB16, );
-    CuImg__MakeConvertRawToRef(Ref, RGB32f, );
-    CuImg__MakeConvertRawToRef(Ref, RGBA, );
-    CuImg__MakeConvertRawToRef(Ref, RGBA16, );
-    CuImg__MakeConvertRawToRef(Ref, BGR, );
-    CuImg__MakeConvertRawToRef(Ref, RGBOpacity, );
-    CuImg__MakeConvertRawToRef(Ref, RGBOpacity16, );
-
-    CuImg__MakeConvertRawToRef(ConstRef, Gray, const);
-    CuImg__MakeConvertRawToRef(ConstRef, Gray16, const);
-    CuImg__MakeConvertRawToRef(ConstRef, RGB, const);
-    CuImg__MakeConvertRawToRef(ConstRef, RGB16, const);
-    CuImg__MakeConvertRawToRef(ConstRef, RGB32f, const);
-    CuImg__MakeConvertRawToRef(ConstRef, RGBA, const);
-    CuImg__MakeConvertRawToRef(ConstRef, RGBA16, const);
-    CuImg__MakeConvertRawToRef(ConstRef, BGR, const);
-    CuImg__MakeConvertRawToRef(ConstRef, RGBOpacity, const);
-    CuImg__MakeConvertRawToRef(ConstRef, RGBOpacity16, const);
 
 };

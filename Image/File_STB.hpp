@@ -7,6 +7,7 @@
 
 #include "Image.hpp"
 #include "File_Utility.hpp"
+#include "../Assert/Assert.hpp"
 #include "../File/File.hpp"
 
 #include <cstdint>
@@ -93,7 +94,7 @@ namespace CuImg::Detail::STB
 
 		const auto bytes = CuFile::ReadAllBytes(path);
 		auto &ctx = imgs.GetContext();
-		auto &raw = *ctx.Raw();
+		auto &raw = ctx.Raw();
 		int *delays = nullptr;
 		int w = 0;
 		int h = 0;

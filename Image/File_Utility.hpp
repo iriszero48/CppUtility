@@ -16,32 +16,32 @@ namespace CuImg
     /** @brief 图像容器/格式位标志（可按扩展名组合，如 RAW|DNG）。 */
     enum ImageType : uint64_t
     {
-        Unknown = 0,
-        BMP = 1ULL << 0,
-        JPEG = 1ULL << 1,
-        PNG = 1ULL << 2,
-        TIFF = 1ULL << 3,
-        GIF = 1ULL << 4,
-        ICO = 1ULL << 5,
-        HDR = 1ULL << 6,
-        TGA = 1ULL << 7,
-        JPEG2000 = 1ULL << 8,
-        JPEG_XR = 1ULL << 9,
-        WMP = 1ULL << 10,
-        DDS = 1ULL << 11,
-        HEIF = 1ULL << 12,
-        DNG = 1ULL << 13,
-        PSD = 1ULL << 14,
-        PIC = 1ULL << 15,
-        PNM = 1ULL << 16,
-        WEBP = 1ULL << 17,
-        AVIF = 1ULL << 18,
-        XBM = 1ULL << 19,
-        XPM = 1ULL << 20,
-        PCX = 1ULL << 21,
-        ANI = 1ULL << 22,
-        IFF = 1ULL << 23,
-        RAW = 1ULL << 24,
+        Unknown = 0,           /**< 未知格式 */
+        BMP = 1ULL << 0,       /**< BMP/DIB */
+        JPEG = 1ULL << 1,      /**< JPEG */
+        PNG = 1ULL << 2,       /**< PNG */
+        TIFF = 1ULL << 3,      /**< TIFF */
+        GIF = 1ULL << 4,       /**< GIF */
+        ICO = 1ULL << 5,       /**< ICO/CUR */
+        HDR = 1ULL << 6,       /**< Radiance HDR */
+        TGA = 1ULL << 7,       /**< TGA */
+        JPEG2000 = 1ULL << 8,  /**< JPEG 2000 */
+        JPEG_XR = 1ULL << 9,   /**< JPEG XR */
+        WMP = 1ULL << 10,      /**< HD Photo / WMP */
+        DDS = 1ULL << 11,      /**< DirectDraw Surface */
+        HEIF = 1ULL << 12,     /**< HEIF */
+        DNG = 1ULL << 13,      /**< Adobe DNG */
+        PSD = 1ULL << 14,      /**< Photoshop PSD */
+        PIC = 1ULL << 15,      /**< PICT */
+        PNM = 1ULL << 16,      /**< PNM 家族 */
+        WEBP = 1ULL << 17,     /**< WebP */
+        AVIF = 1ULL << 18,     /**< AVIF */
+        XBM = 1ULL << 19,      /**< XBM */
+        XPM = 1ULL << 20,      /**< XPM */
+        PCX = 1ULL << 21,      /**< PCX */
+        ANI = 1ULL << 22,      /**< 动画光标 ANI */
+        IFF = 1ULL << 23,      /**< IFF */
+        RAW = 1ULL << 24,      /**< 相机 RAW（含多种扩展名） */
         /** @brief 已知格式位掩码（bit0..bit24）。组合标志如 @c TIFF|RAW 必须落在此掩码内。 */
         ImageTypeMask = (1ULL << 25) - 1,
         ImageTypeMax = ImageTypeMask
@@ -105,14 +105,6 @@ namespace CuImg
 
             CuImg__MakeExt(heif, HEIF);
             CuImg__MakeExt(heifs, HEIF);
-
-            // for hevc
-            // CuImg__MakeExt(heic, HEIF);
-            // CuImg__MakeExt(heics, HEIF);
-
-            // for avc
-            // CuImg__MakeExt(avci, HEIF | AVIF);
-            // CuImg__MakeExt(avcs, HEIF | AVIF);
 
             CuImg__MakeExt(dng, DNG | RAW);
 
@@ -187,11 +179,20 @@ namespace CuImg
         }();
     }
 
+    /**
+     * @brief 小写扩展名（含前导点）到 @c ImageType 位组合的映射表。
+     * @return 只读映射（如 @c ".png" → @c PNG ）
+     */
     inline const auto &GetImageExtensions()
     {
         return Detail::ImageExtensions;
     }
 
+    /**
+     * @brief 根据小写扩展名猜测格式位掩码（可多 bit 组合）。
+     * @param[in] lowerExt 扩展名，如 @c ".jpg"
+     * @return 位或后的 @c ImageType 值；未知为 @c Unknown
+     */
     inline uint64_t GuessType(const std::string_view &lowerExt)
     {
         const auto it = GetImageExtensions().find(lowerExt);
@@ -200,6 +201,11 @@ namespace CuImg
         return val;
     }
 
+    /**
+     * @brief 将位掩码拆成单一 @c ImageType 枚举列表。
+     * @param[in] lowerExt 小写扩展名
+     * @return 所有置位格式；未知扩展名为空向量
+     */
     inline std::vector<ImageType> GuessTypes(const std::string_view &lowerExt)
     {
         std::vector<ImageType> res{};
@@ -218,6 +224,11 @@ namespace CuImg
         return res;
     }
 
+    /**
+     * @brief 返回扩展名对应的「首个」置位格式（优先级按最低 bit）。
+     * @param[in] lowerExt 小写扩展名
+     * @return 单一 @c ImageType 或 @c Unknown
+     */
     inline ImageType GuessAType(const std::string_view &lowerExt)
     {
         if (const auto ts = GuessType(lowerExt); ts != Unknown)
@@ -234,7 +245,12 @@ namespace CuImg
         return Unknown;
     }
 
+/** @def CuImg__MakeTypeQ
+ *  @brief 定义 @c Is##type(lowerExt) ：扩展名是否匹配指定格式位。
+ *  @hideinitializer
+ */
 #define CuImg__MakeTypeQ(type)                                    \
+    /** @brief 扩展名是否属于 @c ImageType::type 。 */                    \
     inline bool Is##type(const std::string_view &lowerExt) \
     {                                                      \
         return GuessType(lowerExt) & ImageType::type;      \

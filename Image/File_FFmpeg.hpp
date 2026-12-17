@@ -26,7 +26,7 @@ namespace CuImg::Detail::FFmpegImg
 		}
 
 		template <typename T>
-		inline void FillLoadInfoFromDecoder(const CuVid::Decoder<T> &dec, typename FFmpegSubContext<T>::LoadInfo &info)
+		inline void FillLoadInfoFromDecoder(const CuVid::Decoder<T> &dec, typename MultiFFmpegContext<T>::LoadInfo &info)
 		{
 			info = {};
 			info.Index = dec.Config.VideoIndex;
@@ -45,8 +45,8 @@ namespace CuImg::Detail::FFmpegImg
 		template <typename T>
 		inline void DecodeToImages(
 			const std::filesystem::path &path,
-			std::vector<std::shared_ptr<StdContext<T>>> &out,
-			typename FFmpegSubContext<T>::LoadInfo &info,
+			std::vector<StdContext<T>> &out,
+			typename MultiFFmpegContext<T>::LoadInfo &info,
 			const bool firstOnly)
 		{
 			CuVid::Decoder<T> dec{};
@@ -54,8 +54,8 @@ namespace CuImg::Detail::FFmpegImg
 			dec.Config.DecodeType = CuVid::StreamTypeVideo;
 			dec.Config.VideoHandler = [&](auto &frame)
 			{
-				auto img = std::make_shared<StdContext<T>>();
-				CopyFrameToContext<T>(frame, *img);
+				StdContext<T> img{};
+				CopyFrameToContext<T>(frame, img);
 				out.push_back(std::move(img));
 			};
 
@@ -92,13 +92,13 @@ namespace CuImg::Detail::FFmpegImg
 		template <typename T>
 		inline void EncodeImages(
 			const std::filesystem::path &path,
-			const std::vector<std::shared_ptr<StdContext<T>>> &frames,
-			typename FFmpegSubContext<T>::SaveParam param)
+			const std::vector<StdContext<T>> &frames,
+			typename MultiFFmpegContext<T>::SaveParam param)
 		{
-			if (frames.empty() || !frames.front())
+			if (frames.empty() || frames.front().Empty())
 				throw CuImg_StdException(u8"FFmpeg encode: empty frames");
 
-			const auto &front = *frames.front();
+			const auto &front = frames.front();
 			param.OutputPath = path.u8string();
 			if (!param.FormatName)
 				param.FormatName = GuessFormatName(path);
@@ -116,11 +116,10 @@ namespace CuImg::Detail::FFmpegImg
 			enc.Init();
 
 			int64_t pts = 0;
-			for (const auto &framePtr : frames)
+			for (const auto &frame : frames)
 			{
-				if (!framePtr)
-					throw CuImg_StdException(u8"FFmpeg encode: null frame");
-				const auto &frame = *framePtr;
+				if (frame.Empty())
+					throw CuImg_StdException(u8"FFmpeg encode: empty frame");
 				if (frame.Width() != front.Width() || frame.Height() != front.Height())
 					throw CuImg_StdException(u8"FFmpeg encode: frame size mismatch");
 				CuVid::FrameView<T> view{};
@@ -139,18 +138,18 @@ namespace CuImg::Detail::FFmpegImg
 	inline void FFmpegLoadFile(const std::filesystem::path &path, Image<T, Backend::FFmpeg> &img)
 	{
 		auto &ctx = img.GetContext();
-		std::vector<std::shared_ptr<StdContext<T>>> frames;
+		std::vector<StdContext<T>> frames;
 		DecodeToImages<T>(path, frames, ctx.GetInfo(), true);
-		if (frames.empty() || !frames.front())
+		if (frames.empty() || frames.front().Empty())
 			throw CuImg_StdException(u8"FFmpeg no frames");
-		ctx.Raw() = std::move(*frames.front());
+		ctx.Raw() = std::move(frames.front());
 	}
 
 	template <typename T>
 	inline void FFmpegSaveFile(const std::filesystem::path &path, const Image<T, Backend::FFmpeg> &img)
 	{
-		auto frame = std::make_shared<StdContext<T>>(img.GetContext().Raw());
-		std::vector<std::shared_ptr<StdContext<T>>> frames{std::move(frame)};
+		std::vector<StdContext<T>> frames;
+		frames.push_back(img.GetContext().Raw());
 		EncodeImages<T>(path, frames, img.GetParam());
 	}
 
@@ -158,7 +157,6 @@ namespace CuImg::Detail::FFmpegImg
 	inline void FFmpegLoadMultiImage(const std::filesystem::path &path, MultiImage<T, Backend::FFmpeg> &imgs)
 	{
 		auto &ctx = imgs.GetContext();
-		ctx.EnsureShared();
 		ctx.Images.clear();
 		DecodeToImages<T>(path, ctx.Images, ctx.GetInfo(), false);
 		if (ctx.Images.empty())

@@ -7,6 +7,10 @@
 
 #include "IHashAlgorithm.hpp"
 
+/**
+ * @namespace CuCrypto
+ * @brief 哈希、对称加密与多种二进制/文本编码。
+ */
 namespace CuCrypto
 {
 	namespace Detail::Crc32
@@ -67,13 +71,21 @@ namespace CuCrypto
 				0x2d02ef8dUL};
 	}
 
+	/** @brief CRC-32 实现。 */
 	class Crc32 : public IHashAlgorithm<Crc32, std::uint32_t>
 	{
 	public:
+		/** @brief 32 位 CRC 值类型。 */
 		using HashValueType = HashValueType;
 
+		/** @brief 构造并将内部寄存器预置为全 1。 */
 		Crc32() : data(~std::uint32_t{0}) {}
 
+		/**
+		 * @brief 追加输入字节更新 CRC。
+		 * @param[in] buf 数据指针。
+		 * @param[in] len 字节长度。
+		 */
 		void AppendCore(const std::uint8_t *buf, std::uint64_t len)
 		{
 			for (std::uint64_t i = 0u; i < len; ++i)
@@ -82,6 +94,10 @@ namespace CuCrypto
 			}
 		}
 
+		/**
+		 * @brief 返回最终 CRC 值（按位取反）。
+		 * @return 32 位 CRC 摘要包装。
+		 */
 		HashType Digest() const
 		{
 			return ~data;
@@ -91,23 +107,41 @@ namespace CuCrypto
 		std::uint32_t data;
 	};
 
+	/**
+	 * @brief @c Hash&lt;uint32_t&gt; 从 CRC 值构造（特化）。
+	 * @param[in] val CRC 整型值。
+	 */
 	template <>
 	inline Hash<Crc32::HashValueType>::Hash(const Crc32::HashValueType &val) : Data(val)
 	{
 	}
 
+	/**
+	 * @brief 无符号整型摘要十六进制格式化（特化）。
+	 * @param[out] buf 输出字符串（由实现写入八位十六进制）。
+	 */
 	template <>
 	void Hash<unsigned>::ToString(std::string &buf) const
 	{
 		Detail::Hash::ToStringPaddingZero(Data, buf);
 	}
 
+	/**
+	 * @brief 与十六进制字符串比较（CRC32 特化）。
+	 * @param[in] hashStr 十六进制 CRC 字符串。
+	 * @return 相等时为 @c true 。
+	 */
 	template <>
 	bool Hash<Crc32::HashValueType>::operator==(const std::string &hashStr) const
 	{
 		return Detail::Hash::HashStrCmp(*this, hashStr);
 	}
 
+	/**
+	 * @brief 与另一 CRC 摘要比较（特化）。
+	 * @param[in] hash 另一摘要。
+	 * @return @c Data 相等时为 @c true 。
+	 */
 	template <>
 	bool Hash<Crc32::HashValueType>::operator==(const Hash<Crc32::HashValueType> &hash) const
 	{

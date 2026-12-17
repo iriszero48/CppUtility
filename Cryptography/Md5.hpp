@@ -10,6 +10,10 @@
 #include "Utility.hpp"
 #include "Bit/Bit.hpp"
 
+/**
+ * @namespace CuCrypto
+ * @brief 哈希、对称加密与多种二进制/文本编码。
+ */
 namespace CuCrypto
 {
 	namespace Detail::Md5
@@ -66,13 +70,21 @@ namespace CuCrypto
 		}
 	}
 
+	/** @brief MD5 哈希实现。 */
 	class Md5 : public IHashAlgorithm<Md5, std::array<uint8_t, 16>>
 	{
 	public:
+		/** @brief 16 字节摘要数组类型。 */
 		using HashValueType = HashValueType;
 
+		/** @brief 构造并初始化为 MD5 标准初始向量。 */
 		Md5() : data_({{0x67452301, 0xefcdab89, 0x98badcfe, 0x10325476}}) {}
 
+		/**
+		 * @brief 追加输入字节更新内部状态。
+		 * @param[in] buf 数据指针。
+		 * @param[in] len 字节长度。
+		 */
 		void AppendCore(const std::uint8_t *buf, std::uint64_t len)
 		{
 			if (bufferLen_ != 0)
@@ -102,6 +114,10 @@ namespace CuCrypto
 				std::copy_n(buf + nByte, bufferLen_, buffer_);
 		}
 
+		/**
+		 * @brief 完成 MD5 计算并返回摘要。
+		 * @return 128 位摘要包装对象。
+		 */
 		[[nodiscard]] HashType Digest() const
 		{
 			using namespace CuBit;
@@ -142,13 +158,18 @@ namespace CuCrypto
 		}
 
 	private:
+		/** @brief MD5 状态与字节视图同体存储。 */
 		union DigestData
 		{
+			/** @brief 四个字级累加器视图。 */
 			struct Integer
 			{
-				std::uint32_t A, B, C, D;
+				std::uint32_t A; ///< 累加器 A。
+				std::uint32_t B; ///< 累加器 B。
+				std::uint32_t C; ///< 累加器 C。
+				std::uint32_t D; ///< 累加器 D。
 			} DWord;
-			std::uint8_t Word[16];
+			std::uint8_t Word[16]; ///< 16 字节摘要视图。
 		};
 
 		DigestData data_;

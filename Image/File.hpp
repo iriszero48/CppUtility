@@ -9,6 +9,19 @@
  * - 功能宏：@c CuImg_MakeImageFileDef* （展开便捷 Load/Save API）
  *
  * @note 无特化时 @c LoadFile / @c SaveFile 会 @c static_assert 失败。
+ *
+ * @par Usage
+ * @code
+ * ImageRGBA img;
+ * CuImg::LoadFile(std::filesystem::path{u8"in.png"}, img);
+ * // 或返回值形式（需已启用对应后端）：
+ * // auto img2 = CuImg::LoadFile_Image<CuRGBA, Backend::STB>(path);
+ * @endcode
+ *
+ * @par SaveFile 用法
+ * @code
+ * CuImg::SaveFile(std::filesystem::path{u8"out.png"}, img);
+ * @endcode
  */
 
 #include "Image.hpp"
@@ -118,6 +131,8 @@ namespace CuImg
 #endif
 
 #ifdef CU_IMG_HAS_DIRECTXTEX
+        CuImg__MakeImageLoadFile(CuRGBA, Backend::DirectXTex, DxTex::DirectXTexLoadFile);
+        CuImg__MakeImageSaveFile(CuRGBA, Backend::DirectXTex, DxTex::DirectXTexSaveFile);
         CuImg__MakeMultiImageLoadFile(CuRGBA, Backend::DirectXTex, DxTex::DirectXTexLoadFile);
         CuImg__MakeMultiImageSaveFile(CuRGBA, Backend::DirectXTex, DxTex::DirectXTexSaveFile);
 #endif
@@ -228,29 +243,61 @@ namespace CuImg
 #endif
 
 #ifdef CU_IMG_HAS_FFMPEG
+        CuImg__MakeImageLoadFile(CuGray, Backend::FFmpeg, FFmpegImg::FFmpegLoadFile<CuGray>);
+        CuImg__MakeImageLoadFile(CuGray16, Backend::FFmpeg, FFmpegImg::FFmpegLoadFile<CuGray16>);
         CuImg__MakeImageLoadFile(CuRGB, Backend::FFmpeg, FFmpegImg::FFmpegLoadFile<CuRGB>);
+        CuImg__MakeImageLoadFile(CuRGB16, Backend::FFmpeg, FFmpegImg::FFmpegLoadFile<CuRGB16>);
+        CuImg__MakeImageLoadFile(CuRGB32f, Backend::FFmpeg, FFmpegImg::FFmpegLoadFile<CuRGB32f>);
         CuImg__MakeImageLoadFile(CuRGBA, Backend::FFmpeg, FFmpegImg::FFmpegLoadFile<CuRGBA>);
+        CuImg__MakeImageLoadFile(CuRGBA16, Backend::FFmpeg, FFmpegImg::FFmpegLoadFile<CuRGBA16>);
         CuImg__MakeImageLoadFile(CuBGR, Backend::FFmpeg, FFmpegImg::FFmpegLoadFile<CuBGR>);
+        CuImg__MakeImageSaveFile(CuGray, Backend::FFmpeg, FFmpegImg::FFmpegSaveFile<CuGray>);
+        CuImg__MakeImageSaveFile(CuGray16, Backend::FFmpeg, FFmpegImg::FFmpegSaveFile<CuGray16>);
         CuImg__MakeImageSaveFile(CuRGB, Backend::FFmpeg, FFmpegImg::FFmpegSaveFile<CuRGB>);
+        CuImg__MakeImageSaveFile(CuRGB16, Backend::FFmpeg, FFmpegImg::FFmpegSaveFile<CuRGB16>);
+        CuImg__MakeImageSaveFile(CuRGB32f, Backend::FFmpeg, FFmpegImg::FFmpegSaveFile<CuRGB32f>);
         CuImg__MakeImageSaveFile(CuRGBA, Backend::FFmpeg, FFmpegImg::FFmpegSaveFile<CuRGBA>);
+        CuImg__MakeImageSaveFile(CuRGBA16, Backend::FFmpeg, FFmpegImg::FFmpegSaveFile<CuRGBA16>);
         CuImg__MakeImageSaveFile(CuBGR, Backend::FFmpeg, FFmpegImg::FFmpegSaveFile<CuBGR>);
+        CuImg__MakeMultiImageLoadFile(CuGray, Backend::FFmpeg, FFmpegImg::FFmpegLoadMultiImage<CuGray>);
+        CuImg__MakeMultiImageLoadFile(CuGray16, Backend::FFmpeg, FFmpegImg::FFmpegLoadMultiImage<CuGray16>);
         CuImg__MakeMultiImageLoadFile(CuRGB, Backend::FFmpeg, FFmpegImg::FFmpegLoadMultiImage<CuRGB>);
+        CuImg__MakeMultiImageLoadFile(CuRGB16, Backend::FFmpeg, FFmpegImg::FFmpegLoadMultiImage<CuRGB16>);
+        CuImg__MakeMultiImageLoadFile(CuRGB32f, Backend::FFmpeg, FFmpegImg::FFmpegLoadMultiImage<CuRGB32f>);
         CuImg__MakeMultiImageLoadFile(CuRGBA, Backend::FFmpeg, FFmpegImg::FFmpegLoadMultiImage<CuRGBA>);
+        CuImg__MakeMultiImageLoadFile(CuRGBA16, Backend::FFmpeg, FFmpegImg::FFmpegLoadMultiImage<CuRGBA16>);
         CuImg__MakeMultiImageLoadFile(CuBGR, Backend::FFmpeg, FFmpegImg::FFmpegLoadMultiImage<CuBGR>);
+        CuImg__MakeMultiImageSaveFile(CuGray, Backend::FFmpeg, FFmpegImg::FFmpegSaveMultiImage<CuGray>);
+        CuImg__MakeMultiImageSaveFile(CuGray16, Backend::FFmpeg, FFmpegImg::FFmpegSaveMultiImage<CuGray16>);
         CuImg__MakeMultiImageSaveFile(CuRGB, Backend::FFmpeg, FFmpegImg::FFmpegSaveMultiImage<CuRGB>);
+        CuImg__MakeMultiImageSaveFile(CuRGB16, Backend::FFmpeg, FFmpegImg::FFmpegSaveMultiImage<CuRGB16>);
+        CuImg__MakeMultiImageSaveFile(CuRGB32f, Backend::FFmpeg, FFmpegImg::FFmpegSaveMultiImage<CuRGB32f>);
         CuImg__MakeMultiImageSaveFile(CuRGBA, Backend::FFmpeg, FFmpegImg::FFmpegSaveMultiImage<CuRGBA>);
+        CuImg__MakeMultiImageSaveFile(CuRGBA16, Backend::FFmpeg, FFmpegImg::FFmpegSaveMultiImage<CuRGBA16>);
         CuImg__MakeMultiImageSaveFile(CuBGR, Backend::FFmpeg, FFmpegImg::FFmpegSaveMultiImage<CuBGR>);
 #endif
 
     }
 
-    /** @brief 按 @p img 的像素/后端类型特化加载文件。 */
+    /**
+     * @brief 按 @p img 的像素/后端类型特化从磁盘加载图像。
+     * @tparam Img @c Image / @c DiscreteImage / @c MultiImage 实例
+     * @param[in] path 文件路径
+     * @param[out] img 输出的图像对象（由加载实现填充）
+     */
     template <typename Img>
     void LoadFile(const std::filesystem::path &path, Img &img)
     {
         Detail::LoadFile<Img>{}(path, img);
     }
 
+    /**
+     * @brief 加载并返回 @c Image&lt;T,B&gt; 。
+     * @tparam T 像素类型
+     * @tparam B 后端
+     * @param[in] path 文件路径
+     * @return 已加载的连续图
+     */
     template <typename T = CuRGBA, Backend B>
     decltype(auto) LoadFile_Image(const std::filesystem::path &path)
     {
@@ -259,6 +306,13 @@ namespace CuImg
         return ret;
     }
 
+    /**
+     * @brief 加载并返回 @c DiscreteImage&lt;T,B&gt; 。
+     * @tparam T 像素类型
+     * @tparam B 后端
+     * @param[in] path 文件路径
+     * @return 已加载的离散图
+     */
     template <typename T = CuRGBA, Backend B>
     decltype(auto) LoadFile_DiscreteImage(const std::filesystem::path &path)
     {
@@ -267,6 +321,13 @@ namespace CuImg
         return ret;
     }
 
+    /**
+     * @brief 加载并返回 @c MultiImage&lt;T,B&gt; 。
+     * @tparam T 像素类型
+     * @tparam B 后端
+     * @param[in] path 文件路径
+     * @return 已加载的多帧图
+     */
     template <typename T = CuRGBA, Backend B>
     decltype(auto) LoadFile_MultiImage(const std::filesystem::path &path)
     {
@@ -275,7 +336,12 @@ namespace CuImg
         return ret;
     }
 
-    /** @brief 按 @p img 的像素/后端类型特化保存文件。 */
+    /**
+     * @brief 按 @p img 类型将图像写入文件。
+     * @tparam Img 图像门面类型
+     * @param[in] path 目标路径
+     * @param[in] img 源图像
+     */
     template <typename Img>
     void SaveFile(const std::filesystem::path &path, const Img &img)
     {
@@ -286,10 +352,20 @@ namespace CuImg
     inline void LoadFile_##I##C##_##B(const std::filesystem::path &path, I<Cu##C, Backend::B> &img) { LoadFile(path, img); }                     \
     inline I<Cu##C, Backend::B> LoadFile_##I##C##_##B(const std::filesystem::path &path) { return LoadFile_##I<Cu##C, Backend::B>(path); }
 
+/** @def CuImg_MakeImageFileDef
+ *  @brief 为 Image&lt;CuC, Backend::B&gt; 生成 LoadFile_ImageC_B 便捷 API。
+ */
 #define CuImg_MakeImageFileDef(C, B) CuImg__MakeImageFileDefImpl(C, B, Image)
+/** @def CuImg_MakeDiscreteImageFileDef
+ *  @brief 为离散图生成 LoadFile_DiscreteImageC_B。
+ */
 #define CuImg_MakeDiscreteImageFileDef(C, B) CuImg__MakeImageFileDefImpl(C, B, DiscreteImage)
+/** @def CuImg_MakeMultiImageFileDef
+ *  @brief 为多帧图生成 LoadFile_MultiImageC_B。
+ */
 #define CuImg_MakeMultiImageFileDef(C, B) CuImg__MakeImageFileDefImpl(C, B, MultiImage)
 
+    /** @cond CuImgFileMacros */
 #ifdef CU_IMG_HAS_STB
     CuImg_MakeImageFileDef(Gray, STB);
     CuImg_MakeImageFileDef(Gray16, STB);
@@ -333,8 +409,14 @@ namespace CuImg
 #endif
 
 #ifdef CU_IMG_HAS_FFMPEG
+    CuImg_MakeImageFileDef(Gray, FFmpeg);
+    CuImg_MakeImageFileDef(Gray16, FFmpeg);
     CuImg_MakeImageFileDef(RGB, FFmpeg);
+    CuImg_MakeImageFileDef(RGB16, FFmpeg);
+    CuImg_MakeImageFileDef(RGB32f, FFmpeg);
     CuImg_MakeImageFileDef(RGBA, FFmpeg);
+    CuImg_MakeImageFileDef(RGBA16, FFmpeg);
     CuImg_MakeImageFileDef(BGR, FFmpeg);
 #endif
+    /** @endcond */
 };

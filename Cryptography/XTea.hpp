@@ -7,14 +7,21 @@
 
 #include "Tea.hpp"
 
+/**
+ * @namespace CuCrypto
+ * @brief 哈希、对称加密与多种二进制/文本编码。
+ */
 namespace CuCrypto
 {
 	template <std::uint32_t Cycles = 32, CuBit::Endian BitEndian = CuBit::Endian::Little, std::uint32_t Delta = 0x9E3779B9>
+	/** @brief XTEA 对称算法模板。 */
 	class XTea : public ISymmetricAlgorithm<XTea<Cycles, BitEndian, Delta>>
 	{
 	public:
+		/** @brief 密钥类型（与 TEA 相同布局）。 */
 		using KeyType = TeaKey<BitEndian>;
 
+		/** @brief XTEA 加密变换（64 位块）。 */
 		class Encryptor : public ITransform<Encryptor, 8, 8, true, true>
 		{
 			KeyType key_{};
@@ -52,8 +59,19 @@ namespace CuCrypto
 			}
 
 		public:
+			/**
+			 * @brief 构造加密器。
+			 * @param[in] key 算法密钥。 
+			 */
 			explicit Encryptor(KeyType key) : key_(key) {}
 
+			/**
+			 * @brief 加密多个 64 位块。
+			 * @param[in] input 明文（长度为 8 的倍数）。
+			 * @param[in] size 输入字节数。
+			 * @param[out] output 密文缓冲。
+			 * @return 写入字节数。 
+			 */
 			std::size_t TransformCore(const std::uint8_t *input, std::size_t size, std::uint8_t *output) const
 			{
 				const auto n = size / this->InputBlockSize;
@@ -63,6 +81,7 @@ namespace CuCrypto
 			}
 		};
 
+		/** @brief XTEA 解密变换（64 位块）。 */
 		class Decryptor : public ITransform<Decryptor, 8, 8, true, true>
 		{
 			KeyType key_{};
@@ -99,8 +118,19 @@ namespace CuCrypto
 			}
 
 		public:
+			/**
+			 * @brief 构造解密器。
+			 * @param[in] key 算法密钥。 
+			 */
 			explicit Decryptor(KeyType key) : key_(key) {}
 
+			/**
+			 * @brief 解密多个 64 位块。
+			 * @param[in] input 密文（长度为 8 的倍数）。
+			 * @param[in] size 输入字节数。
+			 * @param[out] output 明文缓冲。
+			 * @return 写入字节数。 
+			 */
 			std::size_t TransformCore(const std::uint8_t *input, std::size_t size, std::uint8_t *output) const
 			{
 				const auto n = size / this->InputBlockSize;
@@ -110,9 +140,11 @@ namespace CuCrypto
 			}
 		};
 
-		KeyType Key{};
+		KeyType Key{}; ///< 当前算法实例使用的密钥。
 
+		/** @return 使用 @c Key 的加密器。 */
 		Encryptor CreateEncryptor() const { return Encryptor(Key); }
+		/** @return 使用 @c Key 的解密器。 */
 		Decryptor CreateDecryptor() const { return Decryptor(Key); }
 	};
 }

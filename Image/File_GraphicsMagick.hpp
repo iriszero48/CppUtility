@@ -172,10 +172,10 @@ namespace CuImg::Detail::GraphicsMagick
         for (auto &im : loaded)
         {
             EnsureImageMatchesPixelType<T>(im);
-            ctx.Images.push_back(std::make_shared<Magick::Image>(std::move(im)));
+            ctx.Images.push_back(std::move(im));
         }
-        if (!ctx.Images.empty() && ctx.Images.front())
-            FillLoadInfo(*ctx.Images.front(), ctx.GetInfo());
+        if (!ctx.Images.empty())
+            FillLoadInfo(ctx.Images.front(), ctx.GetInfo());
     }
 
     template <typename T>
@@ -214,11 +214,7 @@ namespace CuImg::Detail::GraphicsMagick
 
         std::list<Magick::Image> out{};
         for (const auto &frame : frames)
-        {
-            if (!frame)
-                throw CuImg_StdException(u8"GraphicsMagick save multi: null frame");
-            out.push_back(*frame);
-        }
+            out.push_back(frame);
 
         std::optional<std::string> pathBuf{};
         try

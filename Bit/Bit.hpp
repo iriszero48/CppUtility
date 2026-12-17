@@ -16,15 +16,23 @@
 
 #include "../Utility/Utility.hpp"
 
+/**
+ * @namespace CuBit
+ * @brief 字节序检测与字节交换。
+ */
 namespace CuBit
 {
+	/**
+	 * @brief 字节序枚举；@c Native 为当前平台原生序。
+	 * @note 定义 @c __cpp_lib_endian 且非 Apple 时与 @c std::endian 数值对齐。
+	 */
 	enum class Endian
 	{
 #if defined(__cpp_lib_endian) && !defined(__APPLE__)
 		Little = static_cast<std::underlying_type_t<std::endian>>(std::endian::little),
 		Big = static_cast<std::underlying_type_t<std::endian>>(std::endian::big),
 		Native = static_cast<std::underlying_type_t<std::endian>>(std::endian::native)
-#elif CU_UTIL_PLATFORM_WINDOWS
+#elif defined(CU_UTIL_PLATFORM_WINDOWS)
 		Little = 0,
 		Big = 1,
 		Native = Little
@@ -69,12 +77,24 @@ namespace CuBit
 		};
 	}
 
+	/**
+	 * @brief 整型按字节翻转（网络/主机序转换）。
+	 * @tparam T 整型类型。
+	 * @param[in] i 输入值。
+	 * @return 字节序翻转后的值。
+	 */
 	template <typename T, std::enable_if_t<std::is_integral_v<T>, int> = 0, typename U = std::make_unsigned_t<T>>
 	constexpr T ByteSwap(T i)
 	{
 		return Detail::ByteSwapImpl<U>(i, std::make_index_sequence<sizeof(T)>{});
 	}
 
+	/**
+	 * @brief 浮点按底层位模式做 @c ByteSwap 。
+	 * @tparam T 浮点类型。
+	 * @param[in] value 输入值。
+	 * @return 字节序翻转后的浮点值。
+	 */
 	template <typename T, std::enable_if_t<std::is_floating_point_v<T>, int> = 0>
 	T ByteSwap(T value) noexcept
 	{

@@ -123,7 +123,6 @@ namespace CuImg::Detail::QT
     {
         constexpr auto F = ToQtFormat<T>::Format();
         auto &ctx = imgs.GetContext();
-        ctx.EnsureShared();
         ctx.Images.clear();
         ctx.GetInfo() = {};
 
@@ -144,7 +143,7 @@ namespace CuImg::Detail::QT
                 frame = frame.convertToFormat(F);
             MergeTextFromImage(frame, ctx.GetInfo());
             ctx.GetInfo().FrameDelaysMs.push_back(reader.nextImageDelay());
-            ctx.Images.push_back(std::make_shared<QImage>(std::move(frame)));
+            ctx.Images.push_back(std::move(frame));
         }
 
         if (ctx.Images.empty())
@@ -157,7 +156,7 @@ namespace CuImg::Detail::QT
     void QtSaveMultiImage(const std::filesystem::path &path, const MultiImage<T, Backend::QT> &imgs)
     {
         const auto &frames = imgs.GetContext().Images;
-        if (frames.empty() || !frames.front())
+        if (frames.empty() || frames.front().isNull())
             throw CuImg_QtException(u8"[QImageWriter] empty frames");
 
         QImageWriter writer;
@@ -165,7 +164,7 @@ namespace CuImg::Detail::QT
         // Qt writers generally do not reliably write multi-frame animations via QImageWriter.
         if (frames.size() > 1)
             throw CuImg_QtException(u8"[QImageWriter] multi-frame save not supported");
-        if (!writer.write(*frames.front()))
+        if (!writer.write(frames.front()))
         {
             const auto err = writer.errorString().toUtf8();
             throw CuImg_QtException(u8"[QImageWriter::write] ",

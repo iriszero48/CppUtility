@@ -16,6 +16,7 @@
 #ifdef CU_IMG_HAS_DIRECTXTEX
 
 #include "IContext.hpp"
+#include "ImageView.hpp"
 #include "Exception.hpp"
 
 #include <chrono>
@@ -48,18 +49,32 @@
 
 #include <DirectXTex.h>
 
+// vcpkg DirectX/SAL 在非分析构建下将 `__pre`/`__post` 定义为空宏，会破坏 libstdc++ `<regex>`（`auto& __pre = ...`）。
+#ifdef __pre
+#undef __pre
+#endif
+#ifdef __post
+#undef __post
+#endif
+
 #include "../Enum/Enum.hpp"
 #include "../String/String.hpp"
 #include "../Assert/Assert.hpp"
 
 namespace CuImg
 {
-    enum class DirectXTexLang : DWORD { Default = 0, EN_US = 0x0409 };
+    /** @brief WIC/元数据语言标识（Win32 @c LANGID ）。 */
+    enum class DirectXTexLang : DWORD
+    {
+        Default = 0,   /**< 默认语言 */
+        EN_US = 0x0409 /**< 美式英语 */
+    };
 
-	static struct 
+    /** @brief DirectXTex 全局配置（进程内单例式变量）。 */
+	static struct DirectXTexConfigData
 	{
-        DirectXTexLang LangId = DirectXTexLang::Default;
-	} DirectXTexConfig;
+        DirectXTexLang LangId = DirectXTexLang::Default; /**< [inout] WIC 属性读取语言 */
+	} DirectXTexConfig; /**< [inout] 进程内 DirectXTex/WIC 选项 */
 
     namespace Detail::DxTex
     {
@@ -157,7 +172,6 @@ namespace CuImg
 #ifdef CU_IMG_DIRECTXTEX_USE_WIC
 		    std::wstring err = CuStr::CombineW("Error 0x", std::hex, static_cast<uint32_t>(hr), ": ");
 
-		    // Always use the wide API: err is wstring, and Qt/wx may or may not define UNICODE.
 		    LPWSTR errorText = nullptr;
 
 		    FormatMessageW(
@@ -228,297 +242,520 @@ namespace CuImg
     }
 }
 
+/** @cond CuImgDxTexEnumMacro */
 CuEnum_MakeEnumSpec(CuImg::Detail::DxTex, WicPhotoProp);
+/** @endcond */
 
 #include <algorithm>
 #include <memory>
+#include <type_traits>
+#include <utility>
 
 namespace CuImg
 {
-	/** @brief DirectXTex 多图中的单帧 RGBA 子图。 */
-	struct DirectXTexSubContext : IImageContext<DirectXTexSubContext, CuRGBA>
+	/** @brief DirectXTex WIC 元数据与多帧 ScratchImage 存储类型。 */
+	struct DirectXTexWicTypes
 	{
-		using VtI1 = std::int8_t;
-		using VtUi1 = std::uint8_t;
-		using VtI2 = std::int16_t;
-		using VtUi2 = std::uint16_t;
-		using VtI4 = std::int32_t;
-		using VtUi4 = std::uint32_t;
-		using VtI8 = std::int64_t;
-		using VtUi8 = std::uint64_t;
-		using VtR4 = float;
-		using VtR8 = double;
-		using VtUi1Array = std::vector<VtUi1>;
-		using VtWStr = std::wstring;
-		using VtWStrArray = std::vector<VtWStr>;
-		using VtBool = bool;
-		using VtTime = std::chrono::file_clock::time_point;
+		using VtI1 = std::int8_t; /**< WIC 属性标量类型 */
+		using VtUi1 = std::uint8_t; /**< WIC 无符号 8 位 */
+		using VtI2 = std::int16_t; /**< WIC 16 位有符号 */
+		using VtUi2 = std::uint16_t; /**< WIC 16 位无符号 */
+		using VtI4 = std::int32_t; /**< WIC 32 位有符号 */
+		using VtUi4 = std::uint32_t; /**< WIC 32 位无符号 */
+		using VtI8 = std::int64_t; /**< WIC 64 位有符号 */
+		using VtUi8 = std::uint64_t; /**< WIC 64 位无符号 */
+		using VtR4 = float; /**< WIC 单精度 */
+		using VtR8 = double; /**< WIC 双精度 */
+		using VtUi1Array = std::vector<VtUi1>; /**< WIC 字节数组属性 */
+		using VtWStr = std::wstring; /**< WIC 宽字符串 */
+		using VtWStrArray = std::vector<VtWStr>; /**< WIC 宽字符串数组 */
+		using VtBool = bool; /**< WIC 布尔属性 */
+		using VtTime = std::chrono::file_clock::time_point; /**< WIC 时间属性 */
 
-		using PhotoProp = Detail::DxTex::WicPhotoProp;
+		using PhotoProp = Detail::DxTex::WicPhotoProp; /**< WIC 照片属性键 */
 		using PropType = std::variant<
-			VtI1, VtUi1, VtI2, VtUi2, VtI4, VtUi4, VtI8, VtUi8, VtR4, VtR8, VtUi1Array, VtWStr, VtWStrArray, VtBool, VtTime>;
+			VtI1, VtUi1, VtI2, VtUi2, VtI4, VtUi4, VtI8, VtUi8, VtR4, VtR8, VtUi1Array, VtWStr, VtWStrArray, VtBool, VtTime>; /**< WIC 属性值联合 */
 
+		/** @brief DirectXTex 加载侧元数据与格式。 */
 		struct LoadInfo
 		{
-			bool SkipLoadWicProps = false;
-			DXGI_FORMAT SrcFmt = DXGI_FORMAT_R8G8B8A8_UNORM;
-			std::unordered_map<PhotoProp, PropType> WicProps{};
+			bool SkipLoadWicProps = false; /**< [in] 为 true 时不读取 WIC 照片属性 */
+			DXGI_FORMAT SrcFmt = DXGI_FORMAT_R8G8B8A8_UNORM; /**< [out] 源纹理格式 */
+			std::unordered_map<PhotoProp, PropType> WicProps{}; /**< [out] WIC 照片属性表 */
 		};
 
+		/** @brief DirectXTex 保存与压缩选项。 */
 		struct SaveParam
 		{
-			DXGI_FORMAT DestFmt = DXGI_FORMAT_R8G8B8A8_UNORM;
-			bool TexAlphaModePremultiplied = false;
+			DXGI_FORMAT DestFmt = DXGI_FORMAT_R8G8B8A8_UNORM; /**< [in] 目标 DXGI 格式 */
+			bool TexAlphaModePremultiplied = false;           /**< [in] Alpha 是否预乘 */
 #ifdef CU_IMG_DIRECTXTEX_USE_WIC
-			ID3D11Device *CompressDevice = nullptr;
+			ID3D11Device *CompressDevice = nullptr; /**< [in] WIC 压缩用 D3D 设备 */
 #endif
-			GUID *WicFmt = nullptr;
+			GUID *WicFmt = nullptr; /**< [in] WIC 容器 GUID；空则按扩展名 */
 #ifdef CU_IMG_DIRECTXTEX_USE_WIC
+			/** @brief JPEG 编码器选项（保存前由调用方填写）。 */
 			struct WicJPEG
 			{
-				float ImageQuality = 0.9f;
-				WICBitmapTransformOptions BitmapTransform = WICBitmapTransformRotate0;
-				std::optional<std::array<std::uint32_t, 64>> Luminance{};
-				std::optional<std::array<std::uint32_t, 64>> Chrominance{};
-				WICJpegYCrCbSubsamplingOption JpegYCrCbSubsampling = WICJpegYCrCbSubsampling420;
-				bool SuppressApp0 = false;
-			} JPEG{};
+				float ImageQuality = 0.9f; /**< [in] 图像质量 0–1 */
+				WICBitmapTransformOptions BitmapTransform = WICBitmapTransformRotate0; /**< [in] 旋转变换 */
+				std::optional<std::array<std::uint32_t, 64>> Luminance{}; /**< [in] 可选亮度量化表 */
+				std::optional<std::array<std::uint32_t, 64>> Chrominance{}; /**< [in] 可选色度量化表 */
+				WICJpegYCrCbSubsamplingOption JpegYCrCbSubsampling = WICJpegYCrCbSubsampling420; /**< [in] 色度抽样 */
+				bool SuppressApp0 = false; /**< [in] 是否抑制 APP0 */
+			} JPEG{}; /**< [in] JPEG 保存选项 */
 
+			/** @brief JPEG XR 编码器选项。 */
 			struct WicJPEGXR
 			{
-				std::optional<std::uint8_t> AlphaDataDiscard{};
-				std::uint8_t AlphaQuality = 1;
-				WICBitmapTransformOptions BitmapTransform = WICBitmapTransformRotate0;
-				bool CompressedDomainTranscode = true;
-				bool FrequencyOrder = true;
-				std::optional<std::uint16_t> HorizontalTileSlices{};
-				bool IgnoreOverlap = false;
-				std::uint8_t ImageDataDiscard = 0;
-				float ImageQuality = 0.9f;
-				bool InterleavedAlpha = false;
-				bool Lossless = false;
-				std::uint8_t Overlap = 1;
-				bool ProgressiveMode = false;
-				std::uint8_t Quality = 1;
-				bool StreamOnly = false;
-				std::optional<std::uint8_t> Subsampling{};
-				bool UseCodecOptions = false;
-				std::optional<std::uint16_t> VerticalTileSlices{};
-			} JPEGXR{};
+				std::optional<std::uint8_t> AlphaDataDiscard{}; /**< [in] Alpha 数据丢弃级别 */
+				std::uint8_t AlphaQuality = 1; /**< [in] Alpha 质量 */
+				WICBitmapTransformOptions BitmapTransform = WICBitmapTransformRotate0; /**< [in] 旋转变换 */
+				bool CompressedDomainTranscode = true; /**< [in] 压缩域转码 */
+				bool FrequencyOrder = true; /**< [in] 频率优先 */
+				std::optional<std::uint16_t> HorizontalTileSlices{}; /**< [in] 水平分片 */
+				bool IgnoreOverlap = false; /**< [in] 忽略重叠 */
+				std::uint8_t ImageDataDiscard = 0; /**< [in] 图像数据丢弃级别 */
+				float ImageQuality = 0.9f; /**< [in] 图像质量 */
+				bool InterleavedAlpha = false; /**< [in] 交错 Alpha */
+				bool Lossless = false; /**< [in] 无损 */
+				std::uint8_t Overlap = 1; /**< [in] 重叠级别 */
+				bool ProgressiveMode = false; /**< [in] 渐进模式 */
+				std::uint8_t Quality = 1; /**< [in] 质量档 */
+				bool StreamOnly = false; /**< [in] 仅流式 */
+				std::optional<std::uint8_t> Subsampling{}; /**< [in] 抽样 */
+				bool UseCodecOptions = false; /**< [in] 使用编解码器选项 */
+				std::optional<std::uint16_t> VerticalTileSlices{}; /**< [in] 垂直分片 */
+			} JPEGXR{}; /**< [in] JPEG XR 保存选项 */
 
+			/** @brief HD Photo 编码器选项。 */
 			struct WicHDPhoto
 			{
-				float ImageQuality = 0.9f;
-				bool Lossless = false;
-				WICBitmapTransformOptions BitmapTransform = WICBitmapTransformRotate0;
-				bool UseCodecOptions = false;
-				std::uint8_t Quality = 10;
-				std::uint8_t Overlap = 1;
-				std::optional<std::uint8_t> Subsampling{};
-				std::optional<std::uint16_t> HorizontalTileSlices{};
-				std::optional<std::uint16_t> VerticalTileSlices{};
-				bool FrequencyOrder = true;
-				bool InterleavedAlpha = false;
-				std::uint8_t AlphaQuality = 1;
-				bool CompressedDomainTranscode = true;
-				std::uint8_t ImageDataDiscard = 0;
-				std::optional<std::uint8_t> AlphaDataDiscard{};
-				bool IgnoreOverlap = false;
-			} HDPhoto{};
+				float ImageQuality = 0.9f; /**< [in] 图像质量 */
+				bool Lossless = false; /**< [in] 无损 */
+				WICBitmapTransformOptions BitmapTransform = WICBitmapTransformRotate0; /**< [in] 旋转变换 */
+				bool UseCodecOptions = false; /**< [in] 使用编解码器选项 */
+				std::uint8_t Quality = 10; /**< [in] 质量档 */
+				std::uint8_t Overlap = 1; /**< [in] 重叠级别 */
+				std::optional<std::uint8_t> Subsampling{}; /**< [in] 抽样 */
+				std::optional<std::uint16_t> HorizontalTileSlices{}; /**< [in] 水平分片 */
+				std::optional<std::uint16_t> VerticalTileSlices{}; /**< [in] 垂直分片 */
+				bool FrequencyOrder = true; /**< [in] 频率优先 */
+				bool InterleavedAlpha = false; /**< [in] 交错 Alpha */
+				std::uint8_t AlphaQuality = 1; /**< [in] Alpha 质量 */
+				bool CompressedDomainTranscode = true; /**< [in] 压缩域转码 */
+				std::uint8_t ImageDataDiscard = 0; /**< [in] 图像数据丢弃 */
+				std::optional<std::uint8_t> AlphaDataDiscard{}; /**< [in] Alpha 数据丢弃 */
+				bool IgnoreOverlap = false; /**< [in] 忽略重叠 */
+			} HDPhoto{}; /**< [in] HD Photo 保存选项 */
 
+			/** @brief TIFF 编码器选项。 */
 			struct WicTIFF
 			{
-				float CompressionQuality = 0.0;
-				WICTiffCompressionOption TiffCompressionMethod = WICTiffCompressionDontCare;
-			} TIFF{};
+				float CompressionQuality = 0.0; /**< [in] 压缩质量 */
+				WICTiffCompressionOption TiffCompressionMethod = WICTiffCompressionDontCare; /**< [in] 压缩方法 */
+			} TIFF{}; /**< [in] TIFF 保存选项 */
 
+			/** @brief PNG 编码器选项。 */
 			struct WicPNG
 			{
-				bool InterlaceOption = false;
-				WICPngFilterOption FilterOption = WICPngFilterUnspecified;
-			} PNG{};
+				bool InterlaceOption = false; /**< [in] 是否交错 */
+				WICPngFilterOption FilterOption = WICPngFilterUnspecified; /**< [in] 滤波 */
+			} PNG{}; /**< [in] PNG 保存选项 */
 
+			/** @brief BMP 编码器选项。 */
 			struct WicBMP
 			{
-				bool EnableV5Header32bppBGRA = false;
-			} BMP{};
+				bool EnableV5Header32bppBGRA = false; /**< [in] 是否写 V5 头 32bpp BGRA */
+			} BMP{}; /**< [in] BMP 保存选项 */
 #endif
-			std::unordered_map<PhotoProp, PropType> WicProps{};
+			std::unordered_map<PhotoProp, PropType> WicProps{}; /**< [in] 保存时写入的 WIC 照片属性 */
 		};
 
+		/** @brief 多帧共享 @c ScratchImage 与 Info/Param 。 */
 		struct RawData
 		{
-			DirectX::ScratchImage Image{};
-			LoadInfo Info{};
-			SaveParam Param{};
+			DirectX::ScratchImage Image{}; /**< [inout] DirectXTex 图像栈 */
+			LoadInfo Info{}; /**< [inout] 加载元数据 */
+			SaveParam Param{}; /**< [inout] 保存参数 */
 		};
 
-		std::shared_ptr<RawData> raw{};
-		size_t Index = 0;
-
-		void EnsureRaw()
-		{
-			if (!raw)
-				raw = std::make_shared<RawData>();
-		}
-
-		[[nodiscard]] std::shared_ptr<RawData> &Raw()
-		{
-			EnsureRaw();
-			return raw;
-		}
-		[[nodiscard]] const std::shared_ptr<RawData> &Raw() const { return raw; }
-
-		[[nodiscard]] const LoadInfo &GetInfo() const
-		{
-			const_cast<DirectXTexSubContext *>(this)->EnsureRaw();
-			return raw->Info;
-		}
-		[[nodiscard]] LoadInfo &GetInfo()
-		{
-			EnsureRaw();
-			return raw->Info;
-		}
-		[[nodiscard]] const SaveParam &GetParam() const
-		{
-			const_cast<DirectXTexSubContext *>(this)->EnsureRaw();
-			return raw->Param;
-		}
-		[[nodiscard]] SaveParam &GetParam()
-		{
-			EnsureRaw();
-			return raw->Param;
-		}
-
-		[[nodiscard]] const DirectX::Image *GetDxImage() const
-		{
-			if (!raw || Index >= raw->Image.GetImageCount())
-				return nullptr;
-			return raw->Image.GetImages() + Index;
-		}
-
-		[[nodiscard]] const std::uint8_t *DataBytes() const
-		{
-			const auto *img = GetDxImage();
-			return img ? img->pixels : nullptr;
-		}
-		[[nodiscard]] std::uint8_t *DataBytes()
-		{
-			const auto *img = GetDxImage();
-			return img ? const_cast<std::uint8_t *>(img->pixels) : nullptr;
-		}
-		[[nodiscard]] size_t Width() const
-		{
-			const auto *img = GetDxImage();
-			return img ? img->width : 0;
-		}
-		[[nodiscard]] size_t Height() const
-		{
-			const auto *img = GetDxImage();
-			return img ? img->height : 0;
-		}
-		[[nodiscard]] size_t Linesize() const
-		{
-			const auto *img = GetDxImage();
-			return img ? img->rowPitch : 0;
-		}
-		[[nodiscard]] size_t Size() const { return Linesize() * Height(); }
-		[[nodiscard]] size_t Count() const { return Width() * Height(); }
-		[[nodiscard]] bool Empty() const { return GetDxImage() == nullptr; }
 	};
 
-	/** @brief DirectXTex 多图容器（ScratchImage 等）。 */
-	struct DirectXTexContext : IMultiImageContext<DirectXTexContext, DirectXTexSubContext>,
-							   IMultiCreateable<DirectXTexContext>
+	/** @brief DirectXTex @c DirectX::Resize 选项（单图）。 */
+	struct DirectXTexResizeOptions
 	{
-		std::shared_ptr<DirectXTexSubContext::RawData> raw{};
+		DirectX::TEX_FILTER_FLAGS Filter = DirectX::TEX_FILTER_DEFAULT; /**< [in] @c DirectX::Resize 滤波标志 */
+	};
 
-		DirectXTexContext() = default;
-		DirectXTexContext(const DirectXTexContext &other) { copyFrom(other); }
-		DirectXTexContext &operator=(const DirectXTexContext &other)
+	/**
+	 * @brief DirectXTex 拥有型单图上下文（固定 1 张；多图数据经 @c AdoptFirstOnly 只保留第一张）。
+	 */
+	struct DirectXTexImageContext : IImageContext<DirectXTexImageContext, CuRGBA>,
+									ICreateable<DirectXTexImageContext>,
+									IResizeable<DirectXTexImageContext>
+	{
+		using LoadInfo = DirectXTexWicTypes::LoadInfo; /**< 加载信息类型 */
+		using SaveParam = DirectXTexWicTypes::SaveParam; /**< 保存参数类型 */
+		using VtI1 = DirectXTexWicTypes::VtI1;
+		using VtUi1 = DirectXTexWicTypes::VtUi1;
+		using VtI2 = DirectXTexWicTypes::VtI2;
+		using VtUi2 = DirectXTexWicTypes::VtUi2;
+		using VtI4 = DirectXTexWicTypes::VtI4;
+		using VtUi4 = DirectXTexWicTypes::VtUi4;
+		using VtI8 = DirectXTexWicTypes::VtI8;
+		using VtUi8 = DirectXTexWicTypes::VtUi8;
+		using VtR4 = DirectXTexWicTypes::VtR4;
+		using VtR8 = DirectXTexWicTypes::VtR8;
+		using VtUi1Array = DirectXTexWicTypes::VtUi1Array;
+		using VtWStr = DirectXTexWicTypes::VtWStr;
+		using VtWStrArray = DirectXTexWicTypes::VtWStrArray;
+		using VtBool = DirectXTexWicTypes::VtBool;
+		using VtTime = DirectXTexWicTypes::VtTime;
+		using PhotoProp = DirectXTexWicTypes::PhotoProp;
+		using PropType = DirectXTexWicTypes::PropType;
+
+		DirectX::ScratchImage Image{}; /**< [inout] 单帧 ScratchImage */
+		LoadInfo Info{}; /**< [inout] 加载元数据 */
+		SaveParam Param{}; /**< [inout] 保存参数 */
+
+		/** @brief 默认构造空上下文。 */
+		DirectXTexImageContext() = default;
+		/** @brief 深拷贝（仅保留第一张）。 @param[in] other 源上下文 */
+		DirectXTexImageContext(const DirectXTexImageContext &other) { copyFrom(other); }
+		/** @brief 深拷贝赋值。 @param[in] other 源上下文 @return *this */
+		DirectXTexImageContext &operator=(const DirectXTexImageContext &other)
 		{
 			if (this != &other)
 				copyFrom(other);
 			return *this;
 		}
-		DirectXTexContext(DirectXTexContext &&) noexcept = default;
-		DirectXTexContext &operator=(DirectXTexContext &&) noexcept = default;
+		/** @brief 移动构造。 */
+		DirectXTexImageContext(DirectXTexImageContext &&) noexcept = default;
+		/** @brief 移动赋值。 @return *this */
+		DirectXTexImageContext &operator=(DirectXTexImageContext &&) noexcept = default;
 
-		void EnsureRaw()
+		/**
+		 * @brief 分配空白单帧 RGBA8。
+		 * @param[in] width 宽度
+		 * @param[in] height 高度
+		 */
+		void Create(const size_t width, const size_t height)
 		{
-			if (!raw)
-				raw = std::make_shared<DirectXTexSubContext::RawData>();
-		}
-
-		[[nodiscard]] std::shared_ptr<DirectXTexSubContext::RawData> &Raw()
-		{
-			EnsureRaw();
-			return raw;
-		}
-		[[nodiscard]] const std::shared_ptr<DirectXTexSubContext::RawData> &Raw() const { return raw; }
-
-		[[nodiscard]] const DirectXTexSubContext::LoadInfo &GetInfo() const
-		{
-			const_cast<DirectXTexContext *>(this)->EnsureRaw();
-			return raw->Info;
-		}
-		[[nodiscard]] DirectXTexSubContext::LoadInfo &GetInfo()
-		{
-			EnsureRaw();
-			return raw->Info;
-		}
-		[[nodiscard]] const DirectXTexSubContext::SaveParam &GetParam() const
-		{
-			const_cast<DirectXTexContext *>(this)->EnsureRaw();
-			return raw->Param;
-		}
-		[[nodiscard]] DirectXTexSubContext::SaveParam &GetParam()
-		{
-			EnsureRaw();
-			return raw->Param;
-		}
-
-		void Create(const size_t n, const size_t width, const size_t height)
-		{
-			EnsureRaw();
-			if (const auto hr = raw->Image.Initialize2D(DXGI_FORMAT_R8G8B8A8_UNORM, width, height, n, 1); FAILED(hr))
+			if (const auto hr = Image.Initialize2D(DXGI_FORMAT_R8G8B8A8_UNORM, width, height, 1, 1); FAILED(hr))
 				throw CuImg_DirectXTexException(u8"[ScratchImage::Initialize2D] ", Detail::DxTex::ErrStr(hr));
 		}
 
-		[[nodiscard]] size_t Size() const { return raw ? raw->Image.GetImageCount() : 0; }
-		[[nodiscard]] bool Empty() const { return Size() == 0; }
-
-		[[nodiscard]] DirectXTexSubContext At(const size_t index)
+		/**
+		 * @brief 接管 ScratchImage；若多于一张则只拷贝第一张。
+		 * @param[in] src 源 ScratchImage（可多帧）
+		 */
+		void AdoptFirstOnly(DirectX::ScratchImage &&src)
 		{
-			if (index >= Size())
-				throw CuImg_StdException(u8"DirectXTexContext index out of range");
-			DirectXTexSubContext sub{};
-			sub.raw = raw;
-			sub.Index = index;
-			return sub;
+			const auto *imgs = src.GetImages();
+			const auto count = src.GetImageCount();
+			if (!imgs || count == 0)
+			{
+				Image = DirectX::ScratchImage{};
+				return;
+			}
+			if (count == 1)
+			{
+				Image = std::move(src);
+				return;
+			}
+			const auto &first = imgs[0];
+			DirectX::ScratchImage one{};
+			if (const auto hr = one.Initialize2D(first.format, first.width, first.height, 1, 1); FAILED(hr))
+				throw CuImg_DirectXTexException(u8"AdoptFirstOnly: Initialize2D failed ", Detail::DxTex::ErrStr(hr));
+			auto *dst = one.GetImages();
+			if (!dst || !dst->pixels || !first.pixels)
+				throw CuImg_DirectXTexException(u8"AdoptFirstOnly: empty pixels");
+			const auto rowBytes = first.width * CuRGBA::ColorSize();
+			for (size_t y = 0; y < first.height; ++y)
+				std::memcpy(dst->pixels + y * dst->rowPitch, first.pixels + y * first.rowPitch, rowBytes);
+			Image = std::move(one);
 		}
-		[[nodiscard]] DirectXTexSubContext At(const size_t index) const
+
+		/** @brief 后端原生 ScratchImage。 @return 见 @brief 。 */
+		[[nodiscard]] const DirectX::ScratchImage &Raw() const { return Image; }
+		/** @brief 后端原生 ScratchImage。 @return 见 @brief 。 */
+		[[nodiscard]] DirectX::ScratchImage &Raw() { return Image; }
+
+		/** @brief 加载侧信息。 @return 见 @brief 。 */
+		[[nodiscard]] const LoadInfo &GetInfo() const { return Info; }
+		/** @brief 加载侧信息。 @return 见 @brief 。 */
+		[[nodiscard]] LoadInfo &GetInfo() { return Info; }
+		/** @brief 保存参数。 @return 见 @brief 。 */
+		[[nodiscard]] const SaveParam &GetParam() const { return Param; }
+		/** @brief 保存参数。 @return 见 @brief 。 */
+		[[nodiscard]] SaveParam &GetParam() { return Param; }
+
+		/** @brief 首张 @c DirectX::Image 指针（空图返回 @c nullptr ）。 @return 见 @brief 。 */
+		[[nodiscard]] const DirectX::Image *GetDxImage() const
 		{
-			return const_cast<DirectXTexContext *>(this)->At(index);
+			return Image.GetImageCount() > 0 ? Image.GetImages() : nullptr;
+		}
+
+		/** @brief 像素区起始字节指针（只读）。 @return 见 @brief 。 */
+		[[nodiscard]] const std::uint8_t *DataBytes() const
+		{
+			const auto *img = GetDxImage();
+			return img ? img->pixels : nullptr;
+		}
+		/** @brief 像素区起始字节指针（可写）。 @return 见 @brief 。 */
+		[[nodiscard]] std::uint8_t *DataBytes()
+		{
+			const auto *img = GetDxImage();
+			return img ? const_cast<std::uint8_t *>(img->pixels) : nullptr;
+		}
+		/** @brief 图像宽度（像素）。 @return 见 @brief 。 */
+		[[nodiscard]] size_t Width() const
+		{
+			const auto *img = GetDxImage();
+			return img ? img->width : 0;
+		}
+		/** @brief 图像高度（像素）。 @return 见 @brief 。 */
+		[[nodiscard]] size_t Height() const
+		{
+			const auto *img = GetDxImage();
+			return img ? img->height : 0;
+		}
+		/** @brief 单行字节跨度（ @c rowPitch ）。 @return 见 @brief 。 */
+		[[nodiscard]] size_t Linesize() const
+		{
+			const auto *img = GetDxImage();
+			return img ? img->rowPitch : 0;
+		}
+		/** @brief 像素区总字节数。 @return 见 @brief 。 */
+		[[nodiscard]] size_t Size() const { return Linesize() * Height(); }
+		/** @brief 像素总数。 @return 见 @brief 。 */
+		[[nodiscard]] size_t Count() const { return Width() * Height(); }
+		/** @brief 是否无有效图像数据。 @return 见 @brief 。 */
+		[[nodiscard]] bool Empty() const { return GetDxImage() == nullptr; }
+
+		/**
+		 * @brief 以 @c *this 为源缩放到 @p w×@p h ，返回新上下文（默认选项；不修改 @c *this ）。
+		 * @param[in] w 目标宽度
+		 * @param[in] h 目标高度
+		 * @return 新单图上下文
+		 */
+		[[nodiscard]] DirectXTexImageContext Resize(const size_t w, const size_t h) const
+		{
+			return Resize(w, h, DirectXTexResizeOptions{});
+		}
+		/**
+		 * @brief 以 @c *this 为源缩放，返回新上下文（不修改 @c *this ）。
+		 * @param[in] w 目标宽度
+		 * @param[in] h 目标高度
+		 * @param[in] opt 滤波选项
+		 * @return 新单图上下文
+		 */
+		[[nodiscard]] DirectXTexImageContext Resize(const size_t w, const size_t h, const DirectXTexResizeOptions &opt) const
+		{
+			DirectXTexImageContext out{};
+			Resize(out, w, h, opt);
+			return out;
+		}
+		/** @brief 原地缩放 @c *this （源即自身，默认选项）。 @param[in] w 目标宽度 @param[in] h 目标高度 */
+		void ResizeInplace(const size_t w, const size_t h) { ResizeInplace(w, h, DirectXTexResizeOptions{}); }
+		/** @brief 原地缩放 @c *this 。 @param[in] w 目标宽度 @param[in] h 目标高度 @param[in] opt 缩放选项 */
+		void ResizeInplace(const size_t w, const size_t h, const DirectXTexResizeOptions &opt)
+		{
+			DirectXTexImageContext tmp{};
+			Resize(tmp, w, h, opt);
+			*this = std::move(tmp);
+		}
+		/** @brief 以 @c *this 为源缩放写入 @p dest （默认选项；不修改 @c *this ）。 */
+		template <typename DestCtx>
+		void Resize(DestCtx &dest, const size_t w, const size_t h) const
+		{
+			Resize(dest, w, h, DirectXTexResizeOptions{});
+		}
+		/**
+		 * @brief 以 @c *this 为源缩放写入 @p dest （不修改 @c *this ）；目标须为 @c DirectXTexImageContext 。
+		 * @tparam DestCtx 目标上下文
+		 * @param[out] dest 输出上下文
+		 * @param[in] w 目标宽度
+		 * @param[in] h 目标高度
+		 * @param[in] opt 缩放选项
+		 */
+		template <typename DestCtx>
+		void Resize(DestCtx &dest, const size_t w, const size_t h, const DirectXTexResizeOptions &opt) const
+		{
+			static_assert(std::is_same_v<DestCtx, DirectXTexImageContext>,
+						  "DirectXTexImageContext::Resize dest must be DirectXTexImageContext");
+			resizeInto(*this, dest, w, h, opt);
+		}
+		/**
+		 * @brief 以连续缓冲 @p src 为源缩放写入 @c *this 。
+		 * @tparam SrcCtx 连续源上下文
+		 * @param[in] src 源图像
+		 * @param[in] w 目标宽度
+		 * @param[in] h 目标高度
+		 * @param[in] opt 缩放选项
+		 */
+		template <typename SrcCtx>
+			requires ContinuousBufferContext<SrcCtx>
+		void ResizeInplace(const SrcCtx &src, const size_t w, const size_t h, const DirectXTexResizeOptions &opt = {})
+		{
+			if (w == 0 || h == 0)
+				throw CuImg_DirectXTexException(u8"DirectXTexImageContext::Resize: zero size");
+			DirectXTexImageContext tmpSrc{};
+			tmpSrc.Create(src.Width(), src.Height());
+			const auto rowBytes = src.Width() * CuRGBA::ColorSize();
+			for (size_t y = 0; y < src.Height(); ++y)
+				std::memcpy(tmpSrc.DataBytes() + y * tmpSrc.Linesize(), src.DataBytes() + y * src.Linesize(), rowBytes);
+			resizeInto(tmpSrc, *this, w, h, opt);
 		}
 
 	private:
-		void copyFrom(const DirectXTexContext &other)
+		static void resizeInto(const DirectXTexImageContext &src, DirectXTexImageContext &dest, const size_t w,
+							   const size_t h, const DirectXTexResizeOptions &opt)
 		{
-			if (!other.raw || other.raw->Image.GetImageCount() == 0)
+			if (w == 0 || h == 0)
+				throw CuImg_DirectXTexException(u8"DirectXTexImageContext::Resize: zero size");
+			const auto *images = src.Image.GetImages();
+			const auto &meta = src.Image.GetMetadata();
+			if (!images || src.Image.GetImageCount() == 0)
+				throw CuImg_DirectXTexException(u8"DirectXTexImageContext::Resize: empty ScratchImage");
+
+			DirectX::ScratchImage resized{};
+			const auto hr = DirectX::Resize(images, src.Image.GetImageCount(), meta, w, h, opt.Filter, resized);
+			if (FAILED(hr))
+				throw CuImg_DirectXTexException(u8"DirectXTexImageContext::Resize: DirectX::Resize failed");
+			dest.AdoptFirstOnly(std::move(resized));
+		}
+
+		void copyFrom(const DirectXTexImageContext &other)
+		{
+			Info = other.Info;
+			Param = other.Param;
+			if (other.Empty())
 			{
-				raw.reset();
+				Image = DirectX::ScratchImage{};
 				return;
 			}
-			raw = std::make_shared<DirectXTexSubContext::RawData>();
-			raw->Info = other.raw->Info;
-			raw->Param = other.raw->Param;
-			const auto &meta = other.raw->Image.GetMetadata();
-			if (const auto hr = raw->Image.Initialize(meta); FAILED(hr))
+			const auto *imgs = other.Image.GetImages();
+			DirectX::ScratchImage multi{};
+			const auto &meta = other.Image.GetMetadata();
+			if (const auto hr = multi.Initialize(meta); FAILED(hr))
 				throw CuImg_DirectXTexException(u8"[ScratchImage::Initialize] ", Detail::DxTex::ErrStr(hr));
-			const auto *srcImages = other.raw->Image.GetImages();
-			auto *dstImages = raw->Image.GetImages();
-			const auto n = other.raw->Image.GetImageCount();
+			const auto n = other.Image.GetImageCount();
+			auto *dstImages = multi.GetImages();
+			for (size_t i = 0; i < n; ++i)
+			{
+				if (!imgs[i].pixels || !dstImages[i].pixels)
+					continue;
+				std::memcpy(dstImages[i].pixels, imgs[i].pixels, imgs[i].slicePitch);
+			}
+			AdoptFirstOnly(std::move(multi));
+		}
+	};
+
+	/** @brief DirectXTex 多图容器（ScratchImage 等）。 */
+	struct MultiDirectXTexContext : IMultiImageContext<MultiDirectXTexContext, ImageView<CuRGBA>>,
+							   IMultiCreateable<MultiDirectXTexContext>
+	{
+		using LoadInfo = DirectXTexWicTypes::LoadInfo; /**< 加载信息类型 */
+		using SaveParam = DirectXTexWicTypes::SaveParam; /**< 保存参数类型 */
+
+		/** @brief 默认构造空容器。 */
+		MultiDirectXTexContext() = default;
+		/** @brief 深拷贝 ScratchImage 。 @param[in] other 源容器 */
+		MultiDirectXTexContext(const MultiDirectXTexContext &other) { copyFrom(other); }
+		/** @brief 深拷贝赋值。 @param[in] other 源容器 @return *this */
+		MultiDirectXTexContext &operator=(const MultiDirectXTexContext &other)
+		{
+			if (this != &other)
+				copyFrom(other);
+			return *this;
+		}
+		/** @brief 移动构造。 */
+		MultiDirectXTexContext(MultiDirectXTexContext &&) noexcept = default;
+		/** @brief 移动赋值。 @return *this */
+		MultiDirectXTexContext &operator=(MultiDirectXTexContext &&) noexcept = default;
+
+		/** @brief 可写多图 @c RawData 。 @return 见 @brief 。 */
+		[[nodiscard]] DirectXTexWicTypes::RawData &Raw() { return raw_; }
+		/** @brief 只读多图 @c RawData 。 @return 见 @brief 。 */
+		[[nodiscard]] const DirectXTexWicTypes::RawData &Raw() const { return raw_; }
+
+		/** @brief 加载侧信息。 @return 见 @brief 。 */
+		[[nodiscard]] const LoadInfo &GetInfo() const { return raw_.Info; }
+		/** @brief 加载侧信息。 @return 见 @brief 。 */
+		[[nodiscard]] LoadInfo &GetInfo() { return raw_.Info; }
+		/** @brief 保存参数。 @return 见 @brief 。 */
+		[[nodiscard]] const SaveParam &GetParam() const { return raw_.Param; }
+		/** @brief 保存参数。 @return 见 @brief 。 */
+		[[nodiscard]] SaveParam &GetParam() { return raw_.Param; }
+
+		/**
+		 * @brief 初始化 @p n 层 RGBA8 @c ScratchImage 。
+		 * @param[in] n 纹理层/帧数
+		 * @param[in] width 宽度
+		 * @param[in] height 高度
+		 */
+		void Create(const size_t n, const size_t width, const size_t height)
+		{
+			if (const auto hr = raw_.Image.Initialize2D(DXGI_FORMAT_R8G8B8A8_UNORM, width, height, n, 1); FAILED(hr))
+				throw CuImg_DirectXTexException(u8"[ScratchImage::Initialize2D] ", Detail::DxTex::ErrStr(hr));
+		}
+
+		/** @brief 帧/层数。 @return 见 @brief 。 */
+		[[nodiscard]] size_t Size() const { return raw_.Image.GetImageCount(); }
+		/** @brief 是否无有效图像数据。 @return 见 @brief 。 */
+		[[nodiscard]] bool Empty() const { return Size() == 0; }
+
+		/**
+		 * @brief 取得第 @p index 层/帧子图。
+		 * @param[in] index 子图索引
+		 * @return @c ImageView
+		 */
+		[[nodiscard]] ImageView<CuRGBA> At(const size_t index)
+		{
+			if (index >= Size())
+				throw CuImg_StdException(u8"MultiDirectXTexContext index out of range");
+			const auto *imgs = raw_.Image.GetImages();
+			if (!imgs)
+				return {};
+			const auto &img = imgs[index];
+			if (!img.pixels)
+				return {};
+			return ImageView<CuRGBA>(const_cast<std::uint8_t *>(img.pixels), img.width, img.height, img.rowPitch);
+		}
+		/** @brief 只读取得帧视图。 @param[in] index 索引 @return @c ConstImageView */
+		[[nodiscard]] ConstImageView<CuRGBA> At(const size_t index) const
+		{
+			if (index >= Size())
+				throw CuImg_StdException(u8"MultiDirectXTexContext index out of range");
+			const auto *imgs = raw_.Image.GetImages();
+			if (!imgs)
+				return {};
+			const auto &img = imgs[index];
+			if (!img.pixels)
+				return {};
+			return ConstImageView<CuRGBA>(img.pixels, img.width, img.height, img.rowPitch);
+		}
+
+	private:
+		DirectXTexWicTypes::RawData raw_{};
+
+		void copyFrom(const MultiDirectXTexContext &other)
+		{
+			if (other.Empty())
+			{
+				raw_ = {};
+				return;
+			}
+			raw_.Info = other.raw_.Info;
+			raw_.Param = other.raw_.Param;
+			const auto &meta = other.raw_.Image.GetMetadata();
+			if (const auto hr = raw_.Image.Initialize(meta); FAILED(hr))
+				throw CuImg_DirectXTexException(u8"[ScratchImage::Initialize] ", Detail::DxTex::ErrStr(hr));
+			const auto *srcImages = other.raw_.Image.GetImages();
+			auto *dstImages = raw_.Image.GetImages();
+			const auto n = other.raw_.Image.GetImageCount();
 			for (size_t i = 0; i < n; ++i)
 			{
 				if (!srcImages[i].pixels || !dstImages[i].pixels)

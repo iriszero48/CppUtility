@@ -278,7 +278,6 @@ namespace CuImg::Detail::OCV
 	void OpenCvLoadMultiImage(const std::filesystem::path &path, MultiImage<T, Backend::OpenCV> &imgs)
 	{
 		auto &ctx = imgs.GetContext();
-		ctx.EnsureShared();
 		ctx.Images.clear();
 		ctx.GetInfo() = {};
 
@@ -310,7 +309,7 @@ namespace CuImg::Detail::OCV
 			cv::CAP_PROP_SAR_DEN,
 		};
 
-		typename OpenCvShared<T>::LoadInfo info{};
+		typename MultiOpenCvContext<T>::LoadInfo info{};
 		for (const int prop : kCapProps)
 			info.Caps.emplace(prop, cap.get(prop));
 

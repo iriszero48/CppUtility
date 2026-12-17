@@ -2,12 +2,11 @@
 
 /**
  * @file Context_None.hpp
- * @brief 无第三方依赖的上下文：@c StdContext（自有 vector 缓冲）、@c RefContext / @c ConstRefContext（外部视图）。
- * @note 对应 @c Backend::None / @c Ref / @c ConstRef ，无需 @c CU_IMG_HAS_* 。
+ * @brief 无第三方依赖的上下文：@c StdContext（自有 vector 缓冲）。
+ * @note 对应 @c Backend::None ，无需 @c CU_IMG_HAS_* 。
  */
 
 #include "IContext.hpp"
-#include "Exception.hpp"
 
 #include <cstdint>
 #include <vector>
@@ -18,20 +17,27 @@ namespace CuImg
     template <typename T>
     struct StdContext : IImageContext<StdContext<T>, T>, ICreateable<StdContext<T>>
     {
+        /** @brief 加载/创建时可配置的缓冲参数。 */
         struct LoadInfo
         {
-            size_t Gap = 0;
-        } Info{};
+            size_t Gap = 0; /**< [in] 每行末尾额外填充字节（增大 @c Linesize ） */
+        } Info{}; /**< [inout] 加载/创建侧配置（含行填充等） */
 
+        /** @brief 保存参数占位（Std 后端无额外选项）。 */
         struct SaveParam
         {
 
-        } Param{};
+        } Param{}; /**< [inout] 保存侧参数（Std 后端无字段） */
 
-        std::vector<std::uint8_t> ImageData{};
-        size_t ImageWidth = 0;
-        size_t ImageHeight = 0;
+        std::vector<std::uint8_t> ImageData{}; /**< 像素字节缓冲 */
+        size_t ImageWidth = 0;                 /**< 宽度 */
+        size_t ImageHeight = 0;                /**< 高度 */
 
+        /**
+         * @brief 分配 @c width×height 连续缓冲（零初始化）。
+         * @param[in] width 宽度
+         * @param[in] height 高度
+         */
         void Create(const size_t width, const size_t height)
         {
             this->ImageWidth = width;
@@ -40,85 +46,35 @@ namespace CuImg
             ImageData.resize(Linesize() * height, 0);
         }
 
+        /** @brief 像素区起始字节指针。 @return 见 @brief 。 */
         [[nodiscard]] const std::uint8_t *DataBytes() const { return ImageData.data(); }
+        /** @brief 像素区起始字节指针。 @return 见 @brief 。 */
         [[nodiscard]] std::uint8_t *DataBytes() { return ImageData.data(); }
+        /** @brief 图像宽度（像素）。 @return 见 @brief 。 */
         [[nodiscard]] size_t Width() const { return ImageWidth; }
+        /** @brief 图像高度（像素）。 @return 见 @brief 。 */
         [[nodiscard]] size_t Height() const { return ImageHeight; }
+        /** @brief 像素区总字节数。 @return 见 @brief 。 */
         [[nodiscard]] size_t Size() const { return ImageData.size(); }
+        /** @brief 像素总数。 @return 见 @brief 。 */
         [[nodiscard]] size_t Count() const { return Width() * Height(); }
+        /** @brief 单行字节跨度。 @return 见 @brief 。 */
         [[nodiscard]] size_t Linesize() const { return Width() * T::ColorSize() + GetInfo().Gap; }
+        /** @brief 是否无有效图像数据。 @return 见 @brief 。 */
         [[nodiscard]] bool Empty() const { return ImageData.empty(); }
 
+        /** @brief 后端原生对象。 @return 见 @brief 。 */
         [[nodiscard]] const std::vector<std::uint8_t> &Raw() const { return ImageData; }
+        /** @brief 后端原生对象。 @return 见 @brief 。 */
         [[nodiscard]] std::vector<std::uint8_t> &Raw() { return ImageData; }
 
+        /** @brief 加载侧信息。 @return 见 @brief 。 */
         [[nodiscard]] const LoadInfo &GetInfo() const { return Info; }
+        /** @brief 加载侧信息。 @return 见 @brief 。 */
         [[nodiscard]] LoadInfo &GetInfo() { return Info; }
+        /** @brief 保存参数。 @return 见 @brief 。 */
         [[nodiscard]] const SaveParam &GetParam() const { return Param; }
-        [[nodiscard]] SaveParam &GetParam() { return Param; }
-    };
-
-    /** @brief 可变外部缓冲视图；不负责分配/释放。 */
-    template <typename T>
-    struct RefContext : public IImageContext<RefContext<T>, T>, public IRefContext<std::uint8_t *>
-    {
-        struct LoadInfo
-        {
-
-        } Info{};
-
-        struct SaveParam
-        {
-
-        } Param{};
-
-        [[nodiscard]] const std::uint8_t *DataBytes() const { return this->RefData; }
-        [[nodiscard]] std::uint8_t *DataBytes() { return this->RefData; }
-        [[nodiscard]] size_t Width() const { return this->RefWidth; }
-        [[nodiscard]] size_t Height() const { return this->RefHeight; }
-        [[nodiscard]] size_t Size() const { return Linesize() * Height(); }
-        [[nodiscard]] size_t Count() const { return Width() * Height(); }
-        [[nodiscard]] size_t Linesize() const { return this->RefLinesize; }
-        [[nodiscard]] bool Empty() const { return Width() == 0 || Height() == 0; }
-
-        [[nodiscard]] decltype(auto) Raw() const { return DataBytes(); }
-        [[nodiscard]] decltype(auto) Raw() { return DataBytes(); }
-
-        [[nodiscard]] const LoadInfo &GetInfo() const { return Info; }
-        [[nodiscard]] LoadInfo &GetInfo() { return Info; }
-        [[nodiscard]] const SaveParam &GetParam() const { return Param; }
-        [[nodiscard]] SaveParam &GetParam() { return Param; }
-    };
-
-    /** @brief 只读外部缓冲视图；不负责分配/释放。 */
-    template <typename T>
-    struct ConstRefContext : IImageContext<ConstRefContext<T>, T>, IRefContext<const std::uint8_t *>
-    {
-        struct LoadInfo
-        {
-
-        } Info{};
-
-        struct SaveParam
-        {
-
-        } Param{};
-
-        [[nodiscard]] const std::uint8_t *DataBytes() const { return this->RefData; }
-        [[nodiscard]] std::uint8_t *DataBytes() { throw CuImg_StdException(u8"disabled"); }
-        [[nodiscard]] size_t Width() const { return this->RefWidth; }
-        [[nodiscard]] size_t Height() const { return this->RefHeight; }
-        [[nodiscard]] size_t Size() const { return Linesize() * Height(); }
-        [[nodiscard]] size_t Count() const { return Width() * Height(); }
-        [[nodiscard]] size_t Linesize() const { return this->RefLinesize; }
-        [[nodiscard]] bool Empty() const { return Width() == 0 || Height() == 0; }
-
-        [[nodiscard]] decltype(auto) Raw() const { return DataBytes(); }
-        [[nodiscard]] decltype(auto) Raw() { return DataBytes(); }
-
-        [[nodiscard]] const LoadInfo &GetInfo() const { return Info; }
-        [[nodiscard]] LoadInfo &GetInfo() { return Info; }
-        [[nodiscard]] const SaveParam &GetParam() const { return Param; }
+        /** @brief 保存参数。 @return 见 @brief 。 */
         [[nodiscard]] SaveParam &GetParam() { return Param; }
     };
 };

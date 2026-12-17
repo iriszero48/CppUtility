@@ -7,6 +7,10 @@
 
 #include "Base85.hpp"
 
+/**
+ * @namespace CuCrypto
+ * @brief 哈希、对称加密与多种二进制/文本编码。
+ */
 namespace CuCrypto
 {
 	namespace Detail::Base64
@@ -48,14 +52,27 @@ namespace CuCrypto
 		}
 	}
 
+	/** @brief Base64 编解码实现。 */
 	class Base64 : public IEncoding<Base64>
 	{
 	private:
 		bool padEnd_ = false;
 
 	public:
+		/**
+		 * @brief 构造 Base64 编码器。
+		 * @param[in] pad 非完整三元组时是否追加 @c '=' 填充。
+		 */
 		Base64(bool pad = false) : padEnd_(pad) {}
 
+		/**
+		 * @brief 编码核心实现。
+		 * @tparam SIt 源迭代器。
+		 * @tparam DIt 目标迭代器。
+		 * @param[in] begin 源起点。
+		 * @param[in] end 源终点。
+		 * @param[out] dest 编码输出起点。
+		 */
 		template <typename SIt, typename DIt>
 		void EncodeCore(SIt begin, SIt end, DIt dest)
 		{
@@ -102,6 +119,14 @@ namespace CuCrypto
 			}
 		}
 
+		/**
+		 * @brief 解码核心实现（忽略 @c '=' 填充符）。
+		 * @tparam SIt 源迭代器。
+		 * @tparam DIt 目标迭代器。
+		 * @param[in] begin 编码数据起点。
+		 * @param[in] end 编码数据终点。
+		 * @param[out] dest 解码输出起点。
+		 */
 		template <typename SIt, typename DIt>
 		void DecodeCore(SIt begin, SIt end, DIt dest)
 		{

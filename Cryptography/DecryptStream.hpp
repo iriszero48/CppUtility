@@ -13,10 +13,15 @@
 #include <cstdint>
 #include <vector>
 
+/**
+ * @namespace CuCrypto
+ * @brief 哈希、对称加密与多种二进制/文本编码。
+ */
 namespace CuCrypto
 {
 	template <typename T>
-	class DecryptStream : public IStream<DecryptStream<T>>
+	/** @brief 从流读取并解密。 */
+		class DecryptStream : public IStream<DecryptStream<T>>
 	{
 		std::vector<std::uint8_t> buffer_{};
 		std::vector<std::uint8_t> plaintext_{};
@@ -25,8 +30,17 @@ namespace CuCrypto
 		bool paddingStripped_ = false;
 
 	public:
+		/**
+		 * @brief 构造解密流过滤器。
+		 * @param[in] transform 块变换器（如 TEA/RC4 解密器）。
+		 */
 		explicit DecryptStream(T transform) : transform_(std::move(transform)) {}
 
+		/**
+		 * @brief 写入密文并增量产生明文到内部缓冲。
+		 * @param[in] data 密文字节。
+		 * @param[in] size 字节长度。
+		 */
 		void WriteCore(const std::uint8_t *data, const std::size_t size)
 		{
 			if (this->Finished)
@@ -36,11 +50,21 @@ namespace CuCrypto
 			processBuffered(false);
 		}
 
+		/**
+		 * @brief 当前可读明文字节数。
+		 * @return 尚未通过 @c Read 取走的明文长度。
+		 */
 		std::size_t GetBufferCiphertextLength() const
 		{
 			return plaintext_.size() - readPos_;
 		}
 
+		/**
+		 * @brief 从内部明文缓冲读取。
+		 * @param[out] data 输出缓冲。
+		 * @param[in] size 最多读取字节数。
+		 * @return 实际读取字节数。
+		 */
 		std::size_t ReadCore(std::uint8_t *data, const std::size_t size)
 		{
 			if (this->Finished)

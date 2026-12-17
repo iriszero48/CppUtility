@@ -10,23 +10,39 @@
 
 #include "../Thread/Thread.hpp"
 
+/**
+ * @namespace CuLog
+ * @brief 异步分级日志写入与输出线程。
+ */
 namespace CuLog
 {
-	template <typename T>
+	/** @brief 线程安全通道日志写入端；实际输出由消费者处理。 */
+		template <typename T>
 	class Logger
 	{
 	public:
-		struct MsgType
+		/** @brief 单条日志载荷：级别 + 消息体。 */
+				struct MsgType
 		{
+			/** @brief 本条日志级别。 */
 			LogLevel Level;
+			/** @brief 消息载荷（如 @c LogMessage ）。 */
 			T Msg;
 		};
 
-		LogLevel Level = LogLevel::Debug;
-		CuThread::Channel<MsgType> Chan{};
+		/** @brief 允许写入的最高详细级别阈值（数值越大越详细）。 */
+				LogLevel Level = LogLevel::Debug;
+		/** @brief 异步投递通道。 */
+				CuThread::Channel<MsgType> Chan{};
 
+		/**
+		 * @brief 在级别 @p Lv 不超过阈值时构造消息并投递。
+		 * @tparam Lv 本条日志级别。
+		 * @tparam Args @c T 的可构造参数。
+		 * @param[in] args 转发到 @c T 构造器。
+		 */
 		template <LogLevel Lv, typename... Args>
-		void Write(Args &&...args)
+				void Write(Args &&...args)
 		{
 			if (Lv <= Level)
 			{

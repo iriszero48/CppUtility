@@ -10,6 +10,10 @@
 
 #include "../Bit/Bit.hpp"
 
+/**
+ * @namespace CuCrypto
+ * @brief 哈希、对称加密与多种二进制/文本编码。
+ */
 namespace CuCrypto
 {
 	namespace Detail::Tea
@@ -48,13 +52,22 @@ namespace CuCrypto
 		}
 	}
 
+	/**
+	 * @brief TEA 128 位密钥（四个字）。
+	 * @tparam BitEndian 密钥字节的端序解释方式。
+	 */
 	template <CuBit::Endian BitEndian = CuBit::Endian::Little>
 	struct TeaKey
 	{
-		std::array<uint32_t, 4> Data{0, 0, 0, 0};
+		std::array<uint32_t, 4> Data{0, 0, 0, 0}; ///< 四个 32 位子密钥。
 
+		/** @brief 默认零密钥。 */
 		TeaKey() = default;
 
+		/**
+		 * @brief 从 16 字节原始密钥构造。
+		 * @param[in] keyBytes 16 字节密钥。
+		 */
 		TeaKey(const std::uint8_t keyBytes[16])
 		{
 			using namespace CuBit;
@@ -74,6 +87,11 @@ namespace CuCrypto
 			}
 		}
 
+		/**
+		 * @brief 读取子密钥字。
+		 * @param[in] i 字索引（0–3）。
+		 * @return 第 @p i 个 32 位密钥字。
+		 */
 		uint32_t operator[](const size_t i) const
 		{
 			return Data[i];
@@ -81,16 +99,25 @@ namespace CuCrypto
 	};
 
 	template <std::uint32_t Cycles = 32, CuBit::Endian BitEndian = CuBit::Endian::Little, std::uint32_t Delta = 0x9E3779B9>
+	/** @brief TEA 对称算法模板。 */
 	class Tea : public ISymmetricAlgorithm<Tea<Cycles, BitEndian, Delta>>
 	{
 	public:
+		/** @brief 密钥类型。 */
 		using KeyType = TeaKey<BitEndian>;
 
+		/** @brief TEA 加密变换（64 位块）。 */
 		class Encryptor : public ITransform<Encryptor, 8, 8, true, true>
 		{
 			KeyType key_{};
 
 		public:
+			/**
+			 * @brief 加密 @p round 个连续的 64 位块。
+			 * @param[in] input 明文块序列首地址。
+			 * @param[out] output 密文输出首地址。
+			 * @param[in] round 块个数。
+			 */
 			void Encrypt8(const std::uint8_t *input, std::uint8_t *output, const std::size_t round) const
 			{
 				for (std::size_t i = 0; i < round; ++i)
@@ -105,6 +132,10 @@ namespace CuCrypto
 				}
 			}
 
+			/**
+			 * @brief 对单个 64 位字对执行 TEA 轮函数。
+			 * @param[in,out] data 两个 32 位字的数组（输入明文，输出密文）。
+			 */
 			void Encrypt8Impl(std::uint32_t data[2]) const
 			{
 				std::uint32_t v0 = data[0];
@@ -123,8 +154,19 @@ namespace CuCrypto
 				data[1] = v1;
 			}
 
+			/**
+			 * @brief 构造加密器。
+			 * @param[in] key 算法密钥。
+			 */
 			explicit Encryptor(KeyType key) : key_(key) {}
 
+			/**
+			 * @brief 加密多个 64 位块。
+			 * @param[in] input 明文（长度为 8 的倍数）。
+			 * @param[in] size 输入字节数。
+			 * @param[out] output 密文缓冲。
+			 * @return 写入字节数。
+			 */
 			std::size_t TransformCore(const std::uint8_t *input, std::size_t size, std::uint8_t *output) const
 			{
 				const auto n = size / this->InputBlockSize;
@@ -134,6 +176,7 @@ namespace CuCrypto
 			}
 		};
 
+		/** @brief TEA 解密变换（64 位块）。 */
 		class Decryptor : public ITransform<Decryptor, 8, 8, true, true>
 		{
 			KeyType key_{};
@@ -169,8 +212,19 @@ namespace CuCrypto
 			}
 
 		public:
+			/**
+			 * @brief 构造解密器。
+			 * @param[in] key 算法密钥。
+			 */
 			explicit Decryptor(KeyType key) : key_(key) {}
 
+			/**
+			 * @brief 解密多个 64 位块。
+			 * @param[in] input 密文（长度为 8 的倍数）。
+			 * @param[in] size 输入字节数。
+			 * @param[out] output 明文缓冲。
+			 * @return 写入字节数。
+			 */
 			std::size_t TransformCore(const std::uint8_t *input, std::size_t size, std::uint8_t *output) const
 			{
 				const auto n = size / this->InputBlockSize;
@@ -180,9 +234,11 @@ namespace CuCrypto
 			}
 		};
 
-		KeyType Key{};
+		KeyType Key{}; ///< 当前算法实例使用的密钥。
 
+		/** @return 使用 @c Key 的加密器。 */
 		Encryptor CreateEncryptor() const { return Encryptor(Key); }
+		/** @return 使用 @c Key 的解密器。 */
 		Decryptor CreateDecryptor() const { return Decryptor(Key); }
 	};
 }
